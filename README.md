@@ -31,7 +31,7 @@ Each bot has its own webhook route:
 ```text
 POST /webhook/fortme
 POST /webhook/guardaoi
-POST /webhook/outrobot
+POST /webhook/sorteio
 ```
 
 The route identifies the bot, allowing the Gateway to route the Telegram update to the correct bot runtime and to observe traffic independently.
@@ -43,7 +43,7 @@ Telegram
    │
    ├── /webhook/fortme
    ├── /webhook/guardaoi
-   └── /webhook/outrobot
+   └── /webhook/sorteio
             │
             ▼
       ┌───────────────┐
@@ -58,7 +58,7 @@ Telegram
               │
        ┌──────┴──────┐
        ▼             ▼
-   PostgreSQL      Python
+   PostgreSQL     fnbr-api
 ```
 
 ## Core principles
@@ -86,27 +86,39 @@ Telegram
 
 ## Current implementation
 
-The current implementation uses Fastify, TypeScript, Telegraf and PostgreSQL. Active bots are loaded from `fnbr_community.tb_bot`, Telegraf runtimes are created for them, and webhook routes are registered dynamically.
+Active, online bots are loaded from `bot_engine.tb_bot`. The **database category** selects the module: `Engajamento` → `fortme`, `Moderação` → `guardaoi`, `Sorteios` → `sorteio`. The `ioguard` bot (GuardaOi's test environment) uses the `guardaoi` module. Bots with any other category are skipped with a warning.
 
-The current configuration cache is process-local. The target architecture replaces this as the shared configuration cache with Redis.
+The gateway only reads the bot list from PostgreSQL. Everything else goes through `fnbr-api`:
+
+| Path | What it does |
+|---|---|
+| `src/core/api/` | HTTP client and `BotRuntime`, the operations of `/api/v1/bot-runtime/{botId}` with a short Redis read cache |
+| `src/core/telegram/` | Command and button dispatch, messages, logs, templates, club titles |
+| `src/core/jobs/` | Recurring routines and announcement delivery |
+| `src/bots/<module>/` | Telegram interaction of each bot |
+
+A command runs only if the API allows it: the database row decides whether it exists, its aliases, who may use it and in which groups. Adding one means a row in `fnbr-api/src/database/bot_engine.sql` and a handler with the same trigger in the bot module.
+
+Internal routes, authenticated with `GATEWAY_SECRET`: `/api/cache/invalidate`, `/internal/bots/:botId/moderate`, `/internal/giveaways/publish`, `/internal/giveaways/result`, `/internal/subscriptions/revoke` and `/internal/fortme/delivery` (images from the image worker).
 
 ## Development
 
 ```bash
 npm install
-npm run dev
-```
-
-Build:
-
-```bash
-npm run build
-```
-
-Production start:
-
-```bash
+npm run dev        # needs PostgreSQL, Redis and fnbr-api
+npm run build      # tsc
+npm test           # build + unit tests, with a fake Telegram and Redis
 npm start
 ```
 
-Configuration must be provided through environment variables. Do not commit `.env` files or bot tokens.
+`test/bots.integration.test.cjs` runs every command of the three bots against a real `fnbr-api`. It is skipped unless `FNBR_API_TEST_URL` is set and `DB_HOST`/`DB_NAME` name the same local database that API uses. The database name must end in `_test`, because the test changes its data.
+
+## Webhooks
+
+```bash
+npm run build && npm run webhooks:set
+```
+
+Registers `PUBLIC_WEBHOOK_URL/webhook/<bot>` for every active bot. Run it on the first deploy and whenever the URL or `TELEGRAM_WEBHOOK_SECRET` changes. It also asks Telegram for `chat_member` updates, which GuardaOi needs for welcome messages and the rules channel.
+
+Configuration is in `.env` (see `.env.example`). Do not commit `.env` files or bot tokens.

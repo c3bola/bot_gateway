@@ -1,54 +1,31 @@
-import { Telegraf, Context } from 'telegraf';
-// Import your Python worker service/queue here (e.g., PythonJobQueue)
-// import { pythonQueue } from '../../core/PythonQueue'; 
-import crypto from 'crypto';
+import { Telegraf } from 'telegraf';
+import { apiRequest } from '../../core/api/client';
+import { BotRuntime } from '../../core/api/runtime';
+import { every, Schedule } from '../../core/jobs/schedule';
+import { registerCommands } from '../../core/telegram/commands';
+import { messageOf, parseCommand } from '../../core/telegram/message';
+import { handleCallback, handleCommand } from './fortme.handlers';
+import { edit, send } from './telegram.sender';
 
-export const setupFortme = (bot: Telegraf<Context>, botId: string) => {
-
-  bot.command('colecao', async (ctx) => {
-    // 1. Validate chat and user existence (defensive programming)
-    const chatId = ctx.chat?.id;
-    const userId = ctx.from?.id;
-    if (!chatId || !userId) return;
-
-    // 2. Send immediate progress notification to the user
-    // This allows the Telegram webhook to complete quickly
-    const progressMessage = await ctx.reply('⏳ Sua coleção está sendo gerada. Isso pode levar alguns minutos...');
-
-    // 3. Generate a unique Correlation ID for traceability
-    const jobId = crypto.randomUUID();
-
-    // 4. Construct the payload required by the Python worker
-    // The Python side needs these details to deliver the image later
-    const jobPayload = {
-      botId: botId,
-      chatId: chatId,
-      userId: userId,
-      progressMessageId: progressMessage.message_id, // Important: to delete later
-      jobId: jobId,
-      command: 'colecao'
-      // Add any other user data required by the image script here
-    };
-
-    // 5. Dispatch the job asynchronously (Fire-and-forget from the Gateway's perspective)
-    // We DO NOT await the final image result here.
-    try {
-      // Example call to your Python integration (RabbitMQ, Redis Queue, HTTP, etc.)
-      // await pythonQueue.enqueue(jobPayload);
-      
-      console.log(`[FortMe] Job de imagem enfileirado. JobID: ${jobId}, User: ${userId}`);
-    } catch (error) {
-      console.error(`[FortMe] Falha ao enfileirar job de imagem. JobID: ${jobId}`, error);
-      // Optional: Inform the user that generation failed before it even started
-      await ctx.telegram.editMessageText(
-        chatId, 
-        progressMessage.message_id, 
-        undefined, 
-        '❌ Ocorreu um erro ao iniciar a geração da coleção. Tente novamente mais tarde.'
-      );
-    }
-
-    // 6. The function ends here. The webhook (Fastify) will return HTTP 200 immediately.
+/** O FortMe é só interface: a API recebe todo comando e botão e devolve o que mostrar. */
+export function setupFortme(bot: Telegraf, runtime: BotRuntime): Schedule[] {
+  bot.use(async (ctx, next) => {
+    const command = ctx.from && !ctx.from.is_bot ? parseCommand(messageOf(ctx)?.text, ctx.me) : null;
+    if (!command || !await handleCommand(ctx, runtime, command)) return next();
   });
+  // Sem comandos próprios aqui: só os criados no painel, que a API do FortMe não conhece.
+  registerCommands(bot, runtime, {});
+  bot.on('callback_query', (ctx) => 'data' in ctx.callbackQuery ? handleCallback(ctx, runtime, ctx.callbackQuery.data) : undefined);
+  return [every(60, `duelos de ${runtime.botId}`, () => closeExpiredDuels(bot, runtime))];
+}
 
-};
+async function closeExpiredDuels(bot: Telegraf, runtime: BotRuntime): Promise<void> {
+  const { duels } = await apiRequest<{ duels: { chatId: number; messageId?: number; text: string }[] }>(
+    'POST', '/fortme/internal/duels/expired', { botId: runtime.botId });
+  for (const duel of duels) {
+    if (duel.messageId) {
+      await edit(bot.telegram, { chatId: duel.chatId, messageId: duel.messageId }, 'MessageReplyMarkup', { reply_markup: { inline_keyboard: [] } }).catch(() => undefined);
+    }
+    await send(bot.telegram, { chatId: duel.chatId, replyTo: duel.messageId }, { type: 'text', text: duel.text }).catch(() => undefined);
+  }
+}

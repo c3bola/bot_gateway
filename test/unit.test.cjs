@@ -1,0 +1,127 @@
+const assert = require('node:assert/strict');
+const { describe, it, before, after, beforeEach } = require('node:test');
+const harness = require('./harness.cjs');
+
+before(() => harness.start({ FNBR_API_BASE_URL: 'http://127.0.0.1:9/api/v1' }));
+after(harness.stop);
+beforeEach(() => { harness.store.clear(); harness.takeCalls(); });
+
+describe('leitura do que os administradores digitam', () => {
+  const load = () => require('../dist/bots/sorteio/parse.js');
+
+  it('aceita valores com ponto e vírgula', () => {
+    const { parseMoney } = load();
+    assert.deepEqual(['38', 'R$ 38,50', '1.234,56', '38.50', '1.234', 'abc', ''].map(parseMoney), [38, 38.5, 1234.56, 38.5, 1234, null, null]);
+  });
+
+  it('recusa datas que não existem', () => {
+    const { parseDate, parseDateTime } = load();
+    assert.equal(parseDate('01/12/2026'), '2026-12-01');
+    assert.equal(parseDate('31/02/2026'), null);
+    assert.equal(parseDateTime('24/12/2026 às 20h'), '2026-12-24T20:00:00-03:00');
+    assert.equal(parseDateTime('12/09/2025, 00:34:30'), '2025-09-12T00:34:00-03:00');
+    assert.equal(parseDateTime('a definir'), undefined);
+  });
+
+  it('lê os três formatos do /sub', () => {
+    const { parsePayment } = load();
+    assert.deepEqual(parsePayment(''), { months: 1 });
+    assert.deepEqual(parsePayment('3#9'), { months: 3, amount: 9 });
+    assert.deepEqual(parsePayment('01/12/2026#31/12/2026#50'), { startDate: '2026-12-01', endDate: '2026-12-31', amount: 50 });
+    for (const invalid of ['3', '0#9', '1#0', '31/12/2026#01/12/2026#50', 'x#y']) assert.equal(parsePayment(invalid), null, invalid);
+  });
+
+  it('extrai os campos da legenda do sorteio', () => {
+    assert.deepEqual(load().parseCaption('Título: Skin do mês\nData do Sorteio: 24/12/2026 às 20h\nTipo de Sorteio: Mensal\nValor: R$ 38,50.\nDescrição do Prêmio:\nUma skin'),
+      { title: 'Skin do mês', date: '2026-12-24T20:00:00-03:00', type: 'Mensal', cost: 38.5 });
+  });
+
+  it('identifica os vencedores de um resultado antigo só pelas menções depois do título', () => {
+    const { parseResult } = require('../dist/bots/sorteio/giveaway.commands.js');
+    const text = '🤩SORTEIO SEMANAL🚨\nParticipantes: 16\nO vencedor é:\nAna\n\nSorteio realizado em: 12/09/2025, 00:34:30';
+    const entities = [{ type: 'text_mention', offset: 0, length: 3, user: { id: 5, first_name: 'Adm' } }, { type: 'text_mention', offset: text.indexOf('Ana'), length: 3, user: { id: 7, first_name: 'Ana' } }];
+    const result = parseResult({ text, entities });
+    assert.deepEqual([result.title, result.drawnAt, result.winners.map((winner) => winner.id)], ['🤩SORTEIO SEMANAL🚨', '2025-09-12T00:34:00-03:00', [7]]);
+    assert.equal(parseResult({ text: 'oi' }), null);
+  });
+});
+
+describe('texto do sorteio', () => {
+  const giveaway = (fields) => ({ id: 'a', title: 'Skin', type: 'Mensal', status: 'Ativo', participants: [], description: null, value: null, date: null, drawnAt: null, ...fields });
+  const person = (position) => ({ telegramId: position, name: `Pessoa ${position} ${'x'.repeat(60)}`, isWinner: true, position });
+
+  it('cabe na legenda do Telegram mesmo com texto longo e muitos vencedores', () => {
+    const { giveawayText } = require('../dist/bots/sorteio/giveaway.messages.js');
+    const text = giveawayText(giveaway({ status: 'Finalizado', drawnAt: '2026-12-01T00:00:00Z', description: `Skin ${'y'.repeat(1019)}`, participants: Array.from({ length: 50 }, (_, index) => person(index + 1)) }));
+    const visible = text.replace(/<[^>]+>/g, '');
+    assert.ok(visible.length <= 1024, `${visible.length} caracteres`);
+    assert.match(visible, /e mais 35/);
+    assert.match(visible, /Sorteio realizado em/);
+  });
+
+  it('preserva a legenda original e escapa HTML', () => {
+    const { giveawayText } = require('../dist/bots/sorteio/giveaway.messages.js');
+    assert.equal(giveawayText(giveaway({ description: 'Título: Skin\n<b>Regras</b>' })), 'Título: Skin\n&lt;b&gt;Regras&lt;/b&gt;');
+  });
+});
+
+describe('mensagens', () => {
+  it('ignora comandos endereçados a outro bot', () => {
+    const { parseCommand } = require('../dist/core/telegram/message.js');
+    assert.deepEqual(parseCommand('/ban@TesteBot 2h spam', 'testebot'), { name: 'ban', args: '2h spam' });
+    assert.equal(parseCommand('/ban@OutroBot', 'testebot'), null);
+    assert.equal(parseCommand('oi /ban', 'testebot'), null);
+  });
+
+  it('divide textos longos em quebras de linha', () => {
+    const { splitText } = require('../dist/core/telegram/html.js');
+    const lines = Array.from({ length: 300 }, (_, index) => `linha ${index} ${'x'.repeat(30)}`);
+    const parts = splitText(lines);
+    assert.ok(parts.length > 1 && parts.every((part) => part.length <= 4000));
+    assert.equal(parts.join('\n'), lines.join('\n'));
+  });
+
+  it('espera o tempo pedido pelo Telegram e repete uma vez', async () => {
+    const { Telegram } = require('telegraf');
+    const { sendPrivate } = require('../dist/core/telegram/message.js');
+    const telegram = new Telegram('1:token', { apiRoot: process.env.TELEGRAM_API_ROOT });
+    harness.telegram.failures.push({ method: 'sendMessage', code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } });
+    assert.equal(await sendPrivate(telegram, 5, 'oi'), true);
+    harness.telegram.failures.push({ method: 'sendMessage', code: 403, description: 'Forbidden: bot was blocked by the user' });
+    assert.equal(await sendPrivate(telegram, 5, 'oi'), false);
+    assert.equal(harness.takeCalls().length, 3);
+  });
+
+  it('converte a formatação do Telegram em HTML e botões de modelo', () => {
+    const { toHtml, renderTemplate } = require('../dist/core/telegram/templates.js');
+    assert.equal(toHtml({ text: 'a <b> c', entities: [{ type: 'bold', offset: 2, length: 3 }] }), 'a <b>&lt;b&gt;</b> c');
+    const { html, buttons } = renderTemplate('Oi {{user}}{{button:Regras|https://t.me/x}}', { user: 'Ana' });
+    assert.equal(html, 'Oi Ana');
+    assert.deepEqual(buttons, [[{ text: 'Regras', url: 'https://t.me/x' }]]);
+  });
+});
+
+describe('modo noturno', () => {
+  it('trata intervalos que viram o dia', () => {
+    const { isNight } = require('../dist/bots/guardaoi/nightmode.js');
+    assert.deepEqual(['22:59', '23:00', '03:00', '07:00'].map((time) => isNight('23:00', '07:00', time)), [false, true, true, false]);
+    assert.deepEqual(['12:59', '13:00', '14:00'].map((time) => isNight('13:00', '14:00', time)), [false, true, false]);
+  });
+});
+
+describe('fila e repetição de updates', () => {
+  it('aceita cada update uma única vez', async () => {
+    const { IdempotencyManager } = require('../dist/core/IdempotencyManager.js');
+    assert.equal(await IdempotencyManager.isNewUpdate('bot', 9), true);
+    assert.equal(await IdempotencyManager.isNewUpdate('bot', 9), false);
+    assert.equal(await IdempotencyManager.isNewUpdate('outro', 9), true);
+  });
+
+  it('uma tarefa com erro não para a fila', async () => {
+    const { scheduler } = require('../dist/core/ConcurrencyScheduler.js');
+    const done = [];
+    scheduler.schedule('x', async () => { throw new Error('falha de teste'); });
+    await new Promise((resolve) => { scheduler.schedule('x', async () => { done.push(1); resolve(); }); });
+    assert.deepEqual(done, [1]);
+  });
+});

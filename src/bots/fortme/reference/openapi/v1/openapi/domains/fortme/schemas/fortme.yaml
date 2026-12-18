@@ -1,0 +1,79 @@
+FortmeTelegramContext:
+  type: object
+  required: [botId, telegramUserId, telegramChatId, chatType, correlationId]
+  properties:
+    botId: { type: string }
+    telegramUserId: { type: integer, format: int64 }
+    telegramChatId: { type: integer, format: int64 }
+    chatType: { type: string, enum: [private, group, supergroup, channel] }
+    telegramMessageId: { type: integer, format: int64 }
+    username: { type: string, nullable: true }
+    displayName: { type: string, nullable: true }
+    repliedMessageId: { type: integer, format: int64 }
+    repliedText: { type: string, nullable: true }
+    arguments: { type: string, nullable: true }
+    callbackData: { type: string, nullable: true }
+    correlationId: { type: string, format: uuid }
+
+FortmeTelegramResponse:
+  type: object
+  required: [type]
+  properties:
+    type:
+      type: string
+      enum: [text, photo, document, temporary_message]
+    text: { type: string }
+    caption: { type: string }
+    fileId: { type: string }
+    fileUrl: { type: string, format: uri }
+    fileName: { type: string }
+    parseMode:
+      type: string
+      enum: [HTML, Markdown]
+    replyMarkup:
+      type: object
+      properties:
+        inline_keyboard:
+          type: array
+          items:
+            type: array
+            items:
+              type: object
+              required: [text, callback_data]
+              properties:
+                text: { type: string }
+                callback_data: { type: string, maxLength: 64 }
+
+FortmeApiResponse:
+  type: object
+  required: [status]
+  properties:
+    status:
+      type: string
+      enum: [ok, processing, not_found, error]
+    jobId: { type: string, format: uuid }
+    response:
+      $ref: '#/FortmeTelegramResponse'
+    error: { type: string }
+    correlationId: { type: string, format: uuid }
+
+FortmeTemporaryMessage:
+  type: object
+  required: [jobId, botId, chatId, userId, temporaryMessageId]
+  properties:
+    jobId: { type: string, format: uuid }
+    botId: { type: string }
+    chatId: { type: integer, format: int64 }
+    userId: { type: integer, format: int64 }
+    commandMessageId: { type: integer, format: int64 }
+    temporaryMessageId: { type: integer, format: int64 }
+
+FortmeDeliveryResult:
+  type: object
+  required: [jobId, botId, status]
+  properties:
+    jobId: { type: string, format: uuid }
+    botId: { type: string }
+    status:
+      type: string
+      enum: [delivered, failed]

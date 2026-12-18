@@ -1,0 +1,287 @@
+import { cached, forget } from '../cache';
+import { ApiError, apiRequest } from './client';
+import {
+  ActionOutcome, ActionRecord, ActionType, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, CashConfig, CashMonth, Channel, Community, CommunityPatch,
+  Extra, Giveaway, MemberState, NewAction, Partner, Person, Payment, Subscriber, TelegramChat, TelegramUser, Ticket,
+} from './types';
+
+const query = (values: Record<string, string | number | undefined>): string => {
+  const entries = Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]);
+  return entries.length ? `?${new URLSearchParams(entries)}` : '';
+};
+
+/** 404 é resposta válida em consultas como "há atendimento aberto?". */
+const orNull = <T>(request: Promise<T>): Promise<T | null> => request.catch((error) => {
+  if (error instanceof ApiError && error.status === 404) return null;
+  throw error;
+});
+
+/** Operações da API feitas em nome de um bot. Regras e dados ficam lá; aqui há apenas cache de leitura. */
+export class BotRuntime {
+  constructor(readonly botId: string) {}
+
+  context(user: TelegramUser, chat?: TelegramChat, command?: string): Promise<BotContext> {
+    return this.call('POST', '/context', { user, chat, command });
+  }
+
+  // ---- Comunidades, administradores e canais ----
+  /** Grupos em que o bot está ligado. */
+  communities(): Promise<Community[]> {
+    return cached(this.key('communities'), 600, () => this.call('GET', '/communities'));
+  }
+
+  /** Grupos da comunidade. Canais e grupos da equipe (atendimento e logs) ficam de fora de ações em massa como `/close all`. */
+  async groups(): Promise<Community[]> {
+    const staffChats = new Set((await this.channels()).filter((channel) => /^(ticket:|log)/.test(channel.purpose)).map((channel) => channel.chatId));
+    return (await this.communities()).filter((group) => group.type !== 'channel' && !staffChats.has(group.chatId));
+  }
+
+  async community(chatId: number): Promise<Community | undefined> {
+    return (await this.communities()).find((item) => item.chatId === chatId);
+  }
+
+  registerCommunity(chat: TelegramChat): Promise<Community> {
+    return this.change('communities', 'PUT', `/communities/${chat.id}`, chat);
+  }
+
+  updateCommunity(chatId: number, changes: CommunityPatch): Promise<Community> {
+    return this.change('communities', 'PATCH', `/communities/${chatId}`, changes);
+  }
+
+  forgetCommunities(): Promise<void> {
+    return forget(this.key('communities'));
+  }
+
+  admins(): Promise<BotAdmin[]> {
+    return cached(this.key('admins'), 60, () => this.call('GET', '/admins'));
+  }
+
+  /** Papel da pessoa no grupo informado; papéis sem grupo valem em todos. */
+  async role(telegramUserId: number, communityId?: string): Promise<BotRole | null> {
+    const roles = (await this.admins()).filter((admin) => admin.user.telegramId === telegramUserId && (!admin.groupId || admin.groupId === communityId));
+    return (['owner', 'admin', 'moderator'] as const).find((role) => roles.some((admin) => admin.role === role)) ?? null;
+  }
+
+  addAdmin(user: TelegramUser, role: BotRole, requestedBy: number, chatId?: number): Promise<BotAdmin> {
+    return this.change('admins', 'POST', '/admins', { user, role, requestedBy, chatId });
+  }
+
+  removeAdmin(telegramUserId: number, requestedBy: number): Promise<void> {
+    return this.change('admins', 'DELETE', `/admins/${telegramUserId}${query({ requestedBy })}`);
+  }
+
+  channels(): Promise<Channel[]> {
+    return cached(this.key('channels'), 300, () => this.call('GET', '/channels'));
+  }
+
+  async channel(...purposes: string[]): Promise<Channel | undefined> {
+    const channels = await this.channels();
+    return purposes.map((purpose) => channels.find((item) => item.purpose === purpose)).find(Boolean);
+  }
+
+  saveChannel(purpose: string, chatId: number, threadId?: number): Promise<Channel> {
+    return this.change('channels', 'PUT', `/channels/${encodeURIComponent(purpose)}`, { chatId, threadId: threadId ?? null });
+  }
+
+  commands(): Promise<BotCommand[]> {
+    return cached(this.key('commands'), 60, () => this.call('GET', '/commands'));
+  }
+
+  // ---- Moderação ----
+  punish(action: NewAction): Promise<ActionOutcome> {
+    return this.call('POST', '/moderation', action);
+  }
+
+  revoke(type: ActionType, userId: number, moderatorId?: number, chatId?: number): Promise<{ revoked: number }> {
+    return this.call('POST', '/moderation/revoke', { type, userId, moderatorId, chatId });
+  }
+
+  expiredActions(): Promise<{ id: string; type: 'ban' | 'mute'; telegramUserId: number; chatIds: number[] }[]> {
+    return this.call('POST', '/moderation/expired');
+  }
+
+  moderationStatus(telegramUserId: number): Promise<{ user: Person | null; actions: ActionRecord[] }> {
+    return this.call('GET', `/moderation/members/${telegramUserId}`);
+  }
+
+  actionByLog(messageId: number): Promise<{ action: ActionRecord; user: Person } | null> {
+    return orNull(this.call('GET', `/moderation/logs/${messageId}`));
+  }
+
+  updateAction(actionId: string, changes: { reason?: string; logChatId?: number; logMessageId?: number }): Promise<ActionRecord> {
+    return this.call('PATCH', `/moderation/${actionId}`, changes);
+  }
+
+  updateMember(telegramUserId: number, changes: { chatId: number; customTag?: string | null; rulesAccepted?: boolean; status?: 'active' | 'left' | 'kicked' }): Promise<MemberState> {
+    return this.call('PATCH', `/members/${telegramUserId}`, changes);
+  }
+
+  blacklist(): Promise<BlacklistEntry[]> {
+    return cached(this.key('blacklist'), 300, () => this.call('GET', '/blacklist'));
+  }
+
+  block(pattern: string, requestedBy: number, reason?: string): Promise<BlacklistEntry> {
+    return this.change('blacklist', 'POST', '/blacklist', { pattern, requestedBy, reason, kind: 'url' });
+  }
+
+  unblock(pattern: string): Promise<void> {
+    return this.change('blacklist', 'DELETE', `/blacklist${query({ pattern })}`);
+  }
+
+  scheduleDeletion(chatId: number, messageId: number, delaySeconds: number, kind: 'gif' | 'notice', userId?: number): Promise<{ recentCount: number }> {
+    return this.call('POST', '/cleanup', { chatId, messageId, delaySeconds, kind, userId });
+  }
+
+  dueDeletions(): Promise<{ chatId: number; messageId: number }[]> {
+    return this.call('POST', '/cleanup/due');
+  }
+
+  // ---- Respostas rápidas, parceiros e atendimento ----
+  extras(): Promise<Extra[]> {
+    return cached(this.key('extras'), 300, () => this.call('GET', '/extras'));
+  }
+
+  saveExtra(keyword: string, extra: Omit<Extra, 'keyword'>): Promise<Extra> {
+    return this.change('extras', 'PUT', `/extras/${encodeURIComponent(keyword)}`, extra);
+  }
+
+  deleteExtra(keyword: string): Promise<void> {
+    return this.change('extras', 'DELETE', `/extras/${encodeURIComponent(keyword)}`);
+  }
+
+  partners(): Promise<Partner[]> {
+    return this.call('GET', '/partners');
+  }
+
+  savePartner(user: TelegramUser, partner: { name: string; description?: string; inviteLink?: string }): Promise<Partner> {
+    return this.call('POST', '/partners', { user, ...partner });
+  }
+
+  removePartner(telegramUserId: number): Promise<void> {
+    return this.call('DELETE', `/partners/${telegramUserId}`);
+  }
+
+  /** Nulo quando a pessoa não é parceira. */
+  recordPartnerPost(userId: number, chatId: number, messageId: number): Promise<{ partner: Partner; postsToday: number } | null> {
+    return orNull(this.call('POST', '/partner-posts', { userId, chatId, messageId }));
+  }
+
+  openTicket(user: TelegramUser, type: string): Promise<{ created: boolean; ticket: Ticket; channel: Channel | null }> {
+    return this.call('POST', '/tickets', { user, type });
+  }
+
+  findTicket(filter: { userId?: number; serviceMessageId?: number; ticketId?: string }): Promise<Ticket | null> {
+    return orNull(this.call('GET', `/tickets/open${query(filter)}`));
+  }
+
+  updateTicket(id: string, changes: {
+    status?: 'in_progress' | 'closed'; attendantId?: number; inviteLink?: string; serviceChatId?: number; serviceThreadId?: number | null; serviceMessageId?: number;
+  }): Promise<Ticket> {
+    return this.call('PATCH', `/tickets/${encodeURIComponent(id)}`, changes);
+  }
+
+  addTicketMessage(id: string, message: { authorId: number; fromStaff: boolean; text?: string; serviceMessageId?: number }): Promise<void> {
+    return this.call('POST', `/tickets/${encodeURIComponent(id)}/messages`, message);
+  }
+
+  // ---- Sorteios e Clubinho ----
+  giveaways(status?: Giveaway['status'], chatId?: number): Promise<Giveaway[]> {
+    return this.call('GET', `/giveaways${query({ status, chatId })}`);
+  }
+
+  createGiveaway(input: {
+    chatId: number; requestedBy: number; title: string; type?: string; value?: string; description?: string; date?: string;
+    winnersCount?: number; requiresSubscription?: boolean; telegramFileId?: string;
+  }): Promise<Giveaway> {
+    return this.call('POST', '/giveaways', input);
+  }
+
+  importGiveaway(input: { chatId: number; requestedBy: number; title: string; drawnAt?: string; participants: TelegramUser[]; winnerIds: number[] }): Promise<Giveaway> {
+    return this.call('POST', '/giveaways/import', input);
+  }
+
+  /** `reference`: UUID, número do sorteio ou `m<messageId>`. */
+  giveaway(reference: string | number): Promise<Giveaway> {
+    return this.call('GET', `/giveaways/${encodeURIComponent(reference)}`);
+  }
+
+  updateGiveaway(reference: string | number, changes: { cost?: number; telegramMessageId?: number; telegramFileId?: string }): Promise<Giveaway> {
+    return this.call('PATCH', `/giveaways/${encodeURIComponent(reference)}`, changes);
+  }
+
+  joinGiveaway(reference: string | number, user: TelegramUser): Promise<{ result: 'joined' | 'already_joined' | 'closed' | 'subscription_required'; total: number }> {
+    return this.call('POST', `/giveaways/${encodeURIComponent(reference)}/entries`, { user });
+  }
+
+  drawGiveaway(reference: string | number, winnersCount?: number): Promise<Giveaway> {
+    return this.call('POST', `/giveaways/${encodeURIComponent(reference)}/draw`, { winnersCount });
+  }
+
+  cancelGiveaway(reference: string | number): Promise<Giveaway> {
+    return this.call('POST', `/giveaways/${encodeURIComponent(reference)}/cancel`);
+  }
+
+  subscribers(status?: Subscriber['status']): Promise<Subscriber[]> {
+    return this.call('GET', `/subscribers${query({ status })}`);
+  }
+
+  registerPayment(input: {
+    user: TelegramUser; requestedBy: number; amount?: number; months?: number; startDate?: string; endDate?: string; receiptFileId?: string; receiptUniqueId?: string;
+  }): Promise<Subscriber> {
+    return this.call('POST', '/subscriptions/payments', input);
+  }
+
+  payments(userId: number): Promise<Payment[]> {
+    return this.call('GET', `/subscriptions/payments${query({ userId })}`);
+  }
+
+  cancelSubscription(userId: number, reason?: string): Promise<Subscriber> {
+    return this.call('POST', '/subscriptions/cancel', { userId, reason });
+  }
+
+  dailySubscriptions(): Promise<{ expiring: Subscriber[]; expired: Subscriber[] }> {
+    return this.call('POST', '/subscriptions/daily');
+  }
+
+  ackSubscription(subscriptionId: number, event: 'expiry_notified' | 'access_revoked'): Promise<void> {
+    return this.call('POST', '/subscriptions/ack', { subscriptionId, event });
+  }
+
+  saveClubTag(userId: number, tag: string): Promise<Subscriber> {
+    return this.call('PUT', '/subscriptions/tag', { userId, tag });
+  }
+
+  cash(month?: string): Promise<{ months: CashMonth[]; total: CashMonth }> {
+    return this.call('GET', `/cash${query({ month })}`);
+  }
+
+  cashConfig(): Promise<CashConfig> {
+    return this.call('GET', '/cash/config');
+  }
+
+  setCashValue(field: 'baseValue' | 'rafflePercent' | 'communityPercent', value: number): Promise<CashConfig> {
+    return this.call('PATCH', '/cash/config', { field, value });
+  }
+
+  // ---- Arquivos ----
+  uploadImage(content: Buffer, filename: string): Promise<{ url: string }> {
+    const form = new FormData();
+    const type = filename.endsWith('.png') ? 'image/png' : filename.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+    form.set('file', new Blob([new Uint8Array(content)], { type }), filename);
+    return this.call('POST', '/assets', form);
+  }
+
+  private call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return apiRequest<T>(method, `/bot-runtime/${encodeURIComponent(this.botId)}${path}`, body);
+  }
+
+  private async change<T>(resource: string, method: string, path: string, body?: unknown): Promise<T> {
+    const result = await this.call<T>(method, path, body);
+    await forget(this.key(resource));
+    return result;
+  }
+
+  private key(resource: string): string {
+    return `fnbr:runtime:v1:${this.botId}:${resource}`;
+  }
+}

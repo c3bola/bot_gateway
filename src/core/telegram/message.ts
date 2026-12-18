@@ -1,0 +1,110 @@
+import type { Context, Telegram } from 'telegraf';
+import { TelegramError } from 'telegraf';
+import type { Chat, InlineKeyboardButton, InlineKeyboardMarkup, Message, User } from 'telegraf/types';
+import { MediaType, TelegramChat, TelegramUser } from '../api/types';
+
+/** Mensagem recebida com os campos opcionais que os bots consultam, sem depender do tipo exato. */
+export type IncomingMessage = Message.CommonMessage & {
+  text?: string; caption?: string; entities?: Message.TextMessage['entities']; caption_entities?: Message.TextMessage['entities'];
+  photo?: { file_id: string; file_unique_id: string }[]; reply_to_message?: IncomingMessage;
+  is_topic_message?: boolean; forward_origin?: { type: string; sender_user?: User };
+  new_chat_members?: User[]; left_chat_member?: User;
+} & Partial<Record<Exclude<MediaType, 'photo'>, { file_id: string; file_unique_id: string }>>;
+
+export const messageOf = (ctx: Context): IncomingMessage | undefined => ctx.message as IncomingMessage | undefined;
+
+/** Em fóruns, toda mensagem "responde" à criação do tópico; isso não conta como resposta. */
+export const repliedMessage = (message: IncomingMessage): IncomingMessage | undefined =>
+  message.reply_to_message && !('forum_topic_created' in message.reply_to_message) ? message.reply_to_message : undefined;
+
+export const toUser = (user: User): TelegramUser => ({ id: user.id, firstName: user.first_name, lastName: user.last_name, username: user.username });
+
+/** Conversa privada não é comunidade: devolve `undefined`. */
+export function toChat(chat: Chat): TelegramChat | undefined {
+  if (chat.type === 'private') return undefined;
+  return { id: chat.id, type: chat.type, title: chat.title, username: 'username' in chat ? chat.username : undefined, isForum: 'is_forum' in chat ? Boolean(chat.is_forum) : undefined };
+}
+
+export const threadOf = (message?: { is_topic_message?: boolean; message_thread_id?: number }): number | undefined => message?.is_topic_message ? message.message_thread_id : undefined;
+
+const MEDIA_TYPES: MediaType[] = ['photo', 'animation', 'video', 'sticker', 'document', 'audio', 'voice'];
+
+/** Mídia principal da mensagem. GIFs também chegam como documento, por isso a ordem importa. */
+export function mediaOf(message?: IncomingMessage): { type: MediaType; fileId: string; uniqueId: string } | null {
+  for (const type of MEDIA_TYPES) {
+    const media = type === 'photo' ? message?.photo?.at(-1) : message?.[type];
+    if (media) return { type, fileId: media.file_id, uniqueId: media.file_unique_id };
+  }
+  return null;
+}
+
+export interface ParsedCommand { name: string; args: string }
+
+/** Separa `/comando@bot argumentos`. Comandos endereçados a outro bot são ignorados. */
+export function parseCommand(text: string | undefined, botUsername: string): ParsedCommand | null {
+  const match = /^\/([A-Za-z0-9_]+)(?:@([A-Za-z0-9_]+))?(?:\s+([\s\S]*))?$/.exec(text ?? '');
+  if (!match || (match[2] && match[2].toLowerCase() !== botUsername.toLowerCase())) return null;
+  return { name: match[1].toLowerCase(), args: match[3]?.trim() ?? '' };
+}
+
+export const keyboard = (rows: InlineKeyboardButton[][]): InlineKeyboardMarkup => ({ inline_keyboard: rows });
+export const button = (text: string, data: string): InlineKeyboardButton => ({ text, callback_data: data });
+
+export interface SendOptions { replyTo?: number; threadId?: number; markup?: InlineKeyboardMarkup; silent?: boolean }
+
+export const sendExtra = ({ replyTo, threadId, markup, silent }: SendOptions) => ({
+  parse_mode: 'HTML' as const,
+  link_preview_options: { is_disabled: true },
+  ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
+  ...(threadId ? { message_thread_id: threadId } : {}),
+  ...(markup ? { reply_markup: markup } : {}),
+  ...(silent ? { disable_notification: true } : {}),
+});
+
+/** Responde em HTML à mensagem que originou o update. */
+export function replyHtml(ctx: Context, html: string, markup?: InlineKeyboardMarkup): Promise<Message.TextMessage> {
+  const message = messageOf(ctx);
+  return ctx.telegram.sendMessage(ctx.chat!.id, html, sendExtra({ replyTo: message?.message_id, threadId: threadOf(message), markup }));
+}
+
+/** Verdadeiro se for conversa privada; caso contrário, explica onde usar. */
+export async function requirePrivate(ctx: Context): Promise<boolean> {
+  if (ctx.chat?.type === 'private') return true;
+  await replyHtml(ctx, '⚠️ Este comando só pode ser usado no privado do bot.');
+  return false;
+}
+
+/** Edita a mensagem do botão. Tocar duas vezes no mesmo botão não é erro. */
+export async function editHtml(ctx: Context, html: string, markup?: InlineKeyboardMarkup): Promise<void> {
+  await ctx.editMessageText(html, { parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: markup }).catch((error) => {
+    if (!isNotModified(error)) throw error;
+  });
+}
+
+export const isNotModified = (error: unknown): boolean => error instanceof TelegramError && /message is not modified/i.test(error.description);
+/** Recusa definitiva (bot removido, chat inexistente): repetir não adianta. */
+export const isPermanent = (error: unknown): boolean => error instanceof TelegramError && (error.code === 400 || error.code === 403);
+
+export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Repete uma vez quando o Telegram pede para esperar. */
+export async function withRetry<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    const wait = error instanceof TelegramError && error.code === 429 ? error.parameters?.retry_after ?? 1 : 0;
+    if (!wait || wait > 60) throw error;
+    await sleep(wait * 1000 + 100);
+    return operation();
+  }
+}
+
+/** Apaga sem reclamar: a mensagem pode já ter sido removida por alguém. */
+export async function deleteQuietly(telegram: Telegram, chatId: number, messageId?: number | null): Promise<void> {
+  if (messageId) await telegram.deleteMessage(chatId, messageId).catch(() => undefined);
+}
+
+/** Envio privado. Falso quando a pessoa nunca falou com o bot ou o bloqueou. */
+export function sendPrivate(telegram: Telegram, userId: number, html: string, markup?: InlineKeyboardMarkup): Promise<boolean> {
+  return withRetry(() => telegram.sendMessage(userId, html, sendExtra({ markup }))).then(() => true, () => false);
+}

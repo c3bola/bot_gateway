@@ -1,0 +1,21 @@
+paths:
+  /fortme/commands/{command}:
+    $ref: './paths/operations.yaml#/fortmeCommand'
+  /fortme/callbacks:
+    $ref: './paths/operations.yaml#/fortmeCallback'
+  /fortme/internal/jobs/{jobId}/temporary-message:
+    $ref: './paths/operations.yaml#/fortmeTemporaryMessage'
+  /fortme/internal/jobs/{jobId}/delivery-result:
+    $ref: './paths/operations.yaml#/fortmeDeliveryResult'
+
+schemas:
+  FortmeTelegramContext:
+    $ref: './schemas/fortme.yaml#/FortmeTelegramContext'
+  FortmeTelegramResponse:
+    $ref: './schemas/fortme.yaml#/FortmeTelegramResponse'
+  FortmeApiResponse:
+    $ref: './schemas/fortme.yaml#/FortmeApiResponse'
+  FortmeTemporaryMessage:
+    $ref: './schemas/fortme.yaml#/FortmeTemporaryMessage'
+  FortmeDeliveryResult:
+    $ref: './schemas/fortme.yaml#/FortmeDeliveryResult'

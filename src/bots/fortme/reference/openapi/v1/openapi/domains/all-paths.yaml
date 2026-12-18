@@ -1,0 +1,258 @@
+# Technical path aggregator used by the root OpenAPI document.
+paths:
+  /analytics/screens/home:
+    $ref: ./analytics/paths/screens.yaml#/~1analytics~1screens~1home
+  /analytics/screens/statistics:
+    $ref: ./analytics/paths/screens.yaml#/~1analytics~1screens~1statistics
+  /analytics/screens/ranking:
+    $ref: ./analytics/paths/screens.yaml#/~1analytics~1screens~1ranking
+  /analytics/screens/players:
+    $ref: ./analytics/paths/screens.yaml#/~1analytics~1screens~1players
+  /analytics/screens/search:
+    $ref: ./analytics/paths/screens.yaml#/~1analytics~1screens~1search
+  /auth/telegram:
+    $ref: ./auth/paths/authentication.yaml#/~1auth~1telegram
+
+  /auth/{provider}:
+    $ref: ./auth/paths/providerAuth.yaml#/~1auth~1{provider}
+
+  /auth/me:
+    $ref: ./auth/paths/session.yaml#/~1auth~1me
+
+  /groups:
+    $ref: ./groups/paths/groups.yaml#/~1groups
+
+  /groups/{groupId}:
+    $ref: ./groups/paths/groups.yaml#/~1groups~1{groupId}
+
+  /groups/channels/available:
+    $ref: ./groups/paths/groups.yaml#/~1groups~1channels~1available
+
+  /groups/{groupId}/config:
+    $ref: ./groups/paths/configuration.yaml#/~1groups~1{groupId}~1config
+
+  /groups/{groupId}/blacklist:
+    $ref: ./groups/paths/blacklist.yaml#/~1groups~1{groupId}~1blacklist
+
+  /groups/{groupId}/blacklist/{itemId}:
+    $ref: ./groups/paths/blacklist.yaml#/~1groups~1{groupId}~1blacklist~1{itemId}
+
+  /groups/{groupId}/moderation-bots:
+    $ref: ./groups/paths/moderation-bots.yaml#/~1groups~1{groupId}~1moderation-bots
+
+  /groups/{groupId}/moderation-bots/{botId}/status:
+    $ref: ./groups/paths/moderation-bots.yaml#/~1groups~1{groupId}~1moderation-bots~1{botId}~1status
+
+  /groups/{groupId}/moderation-bots/{botId}/config:
+    $ref: ./groups/paths/moderation-bots.yaml#/~1groups~1{groupId}~1moderation-bots~1{botId}~1config
+
+  /groups/{groupId}/moderation-bots/{botId}/topics:
+    $ref: ./groups/paths/topics.yaml#/~1groups~1{groupId}~1moderation-bots~1{botId}~1topics
+
+  /groups/{groupId}/moderation-bots/{botId}/topics/{topicId}:
+    $ref: ./groups/paths/topics.yaml#/~1groups~1{groupId}~1moderation-bots~1{botId}~1topics~1{topicId}
+
+  /groups/modes:
+    $ref: ./groups/paths/modes.yaml#/~1groups~1modes
+
+  /members:
+    $ref: ./members/paths/members.yaml#/~1members
+
+  /members/{memberId}:
+    $ref: ./members/paths/members.yaml#/~1members~1{memberId}
+
+  /members/{memberId}/timeline:
+    $ref: ./members/paths/timeline.yaml#/~1members~1{memberId}~1timeline
+
+  /members/{memberId}/notes:
+    $ref: ./members/paths/notes.yaml#/~1members~1{memberId}~1notes
+
+  /members/{memberId}/notes/{noteId}:
+    $ref: ./members/paths/notes.yaml#/~1members~1{memberId}~1notes~1{noteId}
+
+  /members/{memberId}/actions:
+    $ref: ./members/paths/moderation.yaml#/~1members~1{memberId}~1actions
+
+  /vips:
+    $ref: ./vips/paths/vips.yaml#/~1vips
+
+  /vips/{memberId}:
+    $ref: ./vips/paths/vips.yaml#/~1vips~1{memberId}
+
+  /vips/{memberId}/benefits:
+    $ref: ./vips/paths/vips.yaml#/~1vips~1{memberId}~1benefits
+
+  /announcements:
+    $ref: ./announcements/paths/announcements.yaml#/~1announcements
+
+  /announcements/{id}:
+    $ref: ./announcements/paths/announcements.yaml#/~1announcements~1{id}
+
+  /giveaways:
+    $ref: ./giveaways/paths/giveaways.yaml#/~1giveaways
+
+  /giveaways/{id}:
+    $ref: ./giveaways/paths/giveaways.yaml#/~1giveaways~1{id}
+
+  /giveaways/{id}/draw:
+    $ref: ./giveaways/paths/giveaways.yaml#/~1giveaways~1{id}~1draw
+
+  /modules:
+    $ref: ./resources/paths/modules.yaml#/~1modules
+
+  /modules/{moduleId}/commands:
+    $ref: ./resources/paths/commands.yaml#/~1modules~1{moduleId}~1commands
+
+  /commands/{commandId}:
+    $ref: ./resources/paths/commands.yaml#/~1commands~1{commandId}
+
+  /commands/{commandId}/permissions:
+    $ref: ./resources/paths/commands.yaml#/~1commands~1{commandId}~1permissions
+
+  /dynamic-variables:
+    $ref: ./resources/paths/dynamic-variables.yaml#/~1dynamic-variables
+
+  /contents:
+    $ref: ./contents/paths/contents.yaml#/~1contents
+
+  /contents/{contentId}:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1{contentId}
+
+  /replay-files:
+    $ref: ./replay/paths/replay-files.yaml#/~1replay-files
+
+  /replay-files/{sha256}:
+    $ref: ./replay/paths/replay-files.yaml#/~1replay-files~1{sha256}
+
+  /replay-files/{sha256}/processing-attempts:
+    $ref: ./replay/paths/replay-files.yaml#/~1replay-files~1{sha256}~1processing-attempts
+
+  /admin/replays/health:
+    $ref: ./replay/paths/diagnostics.yaml#/~1admin~1replays~1health
+
+  /admin/replays/metrics:
+    $ref: ./replay/paths/diagnostics.yaml#/~1admin~1replays~1metrics
+
+  /admin/replays/attempts:
+    $ref: ./replay/paths/diagnostics.yaml#/~1admin~1replays~1attempts
+
+  /admin/replays/attempts/{id}:
+    $ref: ./replay/paths/diagnostics.yaml#/~1admin~1replays~1attempts~1{id}
+
+  /admin/replays/attempts/{id}/containers:
+    $ref: ./replay/paths/diagnostics.yaml#/~1admin~1replays~1attempts~1{id}~1containers
+
+  /matches:
+    $ref: ./replay/paths/matches.yaml#/~1matches
+
+  /matches/{match_id}:
+    $ref: ./replay/paths/matches.yaml#/~1matches~1{match_id}
+
+  /matches/{match_id}/stats:
+    $ref: ./replay/paths/matches.yaml#/~1matches~1{match_id}~1stats
+
+  /matches/{match_id}/players:
+    $ref: ./replay/paths/matches.yaml#/~1matches~1{match_id}~1players
+
+  /matches/{match_id}/players/{match_player_id}:
+    $ref: ./replay/paths/matches.yaml#/~1matches~1{match_id}~1players~1{match_player_id}
+
+  /matches/{match_id}/teams:
+    $ref: ./replay/paths/matches.yaml#/~1matches~1{match_id}~1teams
+
+  /players:
+    $ref: ./replay/paths/players.yaml#/~1players
+
+  /players/{player_id}:
+    $ref: ./replay/paths/players.yaml#/~1players~1{player_id}
+
+  /players/{player_id}/matches:
+    $ref: ./replay/paths/players.yaml#/~1players~1{player_id}~1matches
+
+  /players/{player_id}/stats:
+    $ref: ./replay/paths/players.yaml#/~1players~1{player_id}~1stats
+
+  /matches/{match_id}/event-eliminations:
+    $ref: ./replay/paths/eliminations.yaml#/~1matches~1{match_id}~1event-eliminations
+
+  /matches/{match_id}/kill-feed:
+    $ref: ./replay/paths/eliminations.yaml#/~1matches~1{match_id}~1kill-feed
+
+  /matches/{match_id}/players/{match_player_id}/stats:
+    $ref: ./replay/paths/players.yaml#/~1matches~1{match_id}~1players~1{match_player_id}~1stats
+
+  /matches/{match_id}/map:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1map
+
+  /matches/{match_id}/map/poi-tags:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1map~1poi-tags
+
+  /matches/{match_id}/map/safe-zones:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1map~1safe-zones
+
+  /matches/{match_id}/game-state-observations:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1game-state-observations
+
+  /matches/{match_id}/players/{match_player_id}/movement:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1players~1{match_player_id}~1movement
+
+  /matches/{match_id}/vehicle-observations:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1vehicle-observations
+
+  /matches/{match_id}/weapons:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1weapons
+
+  /matches/{match_id}/equipped-items:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1equipped-items
+
+  /matches/{match_id}/container-interactions:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1container-interactions
+
+  /matches/{match_id}/dropped-items:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1dropped-items
+
+  /matches/{match_id}/treasure-events:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1treasure-events
+
+  /matches/{match_id}/prize-handler-grants:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1prize-handler-grants
+
+  /matches/{match_id}/processing-attempts:
+    $ref: ./replay/paths/observations.yaml#/~1matches~1{match_id}~1processing-attempts
+
+  /analytics/overview:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1overview
+
+  /analytics/rankings:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1rankings
+
+  /analytics/activity:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1activity
+
+  /analytics/players/{player_id}/summary:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1players~1{player_id}~1summary
+
+  /analytics/players/{player_id}/history:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1players~1{player_id}~1history
+  /analytics/players/{player_id}/teammates:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1players~1{player_id}~1teammates
+  /analytics/players/{player_id}/treasures:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1players~1{player_id}~1treasures
+
+  /analytics/players/compare:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1players~1compare
+
+  /analytics/containers/summary:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1containers~1summary
+
+  /analytics/treasures/summary:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1treasures~1summary
+
+  /analytics/prize-handler-grants/summary:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1prize-handler-grants~1summary
+
+  /analytics/vehicles/observations:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1vehicles~1observations
+
+  /analytics/safe-zones/summary:
+    $ref: ./analytics/paths/analytics.yaml#/~1analytics~1safe-zones~1summary

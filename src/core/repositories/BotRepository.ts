@@ -10,7 +10,7 @@ export class BotRepository {
   public async getActiveBots(): Promise<ActiveBot[]> {
     const query = `
       SELECT id_bot, bot_token, category 
-      FROM fnbr_community.tb_bot 
+      FROM bot_engine.tb_bot
       WHERE is_active = true AND status = 'online'
     `;
     

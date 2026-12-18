@@ -1,0 +1,130 @@
+fortmeCommand:
+  post:
+    operationId: fortmeCommandPost
+    summary: Executes the business operation requested by a FortMe user command.
+    tags: [fortme]
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: command
+        required: true
+        schema:
+          type: string
+          enum:
+            - help
+            - ranking
+            - fortgirl
+            - fortme
+            - jonesyme
+            - tryhardme
+            - x1
+            - x1stats
+            - elementais
+            - sprite
+            - colecao
+            - faltam
+            - estatisticas
+            - perfil
+            - guardioes
+            - diario
+            - agradecer
+            - ajuda
+            - comparar
+            - addcapa
+            - jardim
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/fortme.yaml#/FortmeTelegramContext'
+    responses:
+      '200':
+        description: A complete or processing response.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/fortme.yaml#/FortmeApiResponse'
+      '400': { description: Invalid Telegram context or arguments }
+      '401': { description: Unauthorized }
+      '404': { description: Command or requested entity not found }
+      '409': { description: Duplicate or conflicting operation }
+      '502': { description: Upstream delivery or processing failure }
+
+fortmeCallback:
+  post:
+    operationId: fortmeCallbackPost
+    summary: Executes a FortMe callback operation.
+    tags: [fortme]
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/fortme.yaml#/FortmeTelegramContext'
+    responses:
+      '200':
+        description: Callback result for Telegram rendering.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/fortme.yaml#/FortmeApiResponse'
+      '400': { description: Invalid callback data }
+      '401': { description: Unauthorized }
+      '409': { description: Callback already handled or stale }
+      '422': { description: Invalid participant or state }
+
+fortmeTemporaryMessage:
+  post:
+    operationId: fortmeTemporaryMessagePost
+    summary: Correlates an asynchronous job with a temporary Telegram message.
+    tags: [fortme]
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: jobId
+        required: true
+        schema:
+          type: string
+          format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/fortme.yaml#/FortmeTemporaryMessage'
+    responses:
+      '204': { description: Correlation persisted }
+      '400': { description: Invalid correlation }
+      '401': { description: Unauthorized }
+      '404': { description: Job not found }
+
+fortmeDeliveryResult:
+  post:
+    operationId: fortmeDeliveryResultPost
+    summary: Records the final Telegram delivery status for an asynchronous FortMe job.
+    tags: [fortme]
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: jobId
+        required: true
+        schema:
+          type: string
+          format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/fortme.yaml#/FortmeDeliveryResult'
+    responses:
+      '204': { description: Delivery status persisted }
+      '400': { description: Invalid delivery status }
+      '401': { description: Unauthorized }
+      '404': { description: Job not found }

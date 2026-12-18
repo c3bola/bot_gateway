@@ -1,0 +1,530 @@
+AnalyticsHome:
+  type: object
+  additionalProperties: false
+  required: [indicators, ranking, hall_of_fame, recent_activity]
+  properties:
+    indicators:
+      type: object
+      additionalProperties: false
+      required: [chests, players, treasures, tokens]
+      properties:
+        chests:
+          $ref: '#/AnalyticsHomeMetric'
+        players:
+          $ref: '#/AnalyticsHomeMetric'
+        treasures:
+          $ref: '#/AnalyticsHomeMetric'
+        tokens:
+          $ref: '#/AnalyticsHomeMetric'
+    ranking:
+      $ref: '#/AnalyticsHomeRanking'
+    hall_of_fame:
+      $ref: '#/AnalyticsHomeHallOfFame'
+    recent_activity:
+      type: array
+      items:
+        $ref: '#/AnalyticsHomeActivity'
+
+AnalyticsHomeMetric:
+  type: object
+  additionalProperties: false
+  required: [value, availability, metric, description]
+  properties:
+    value:
+      type: integer
+      format: int64
+      nullable: true
+      minimum: 0
+    availability:
+      type: string
+      enum: [available, unavailable]
+    metric:
+      type: string
+    description:
+      type: string
+    reason:
+      type: string
+      nullable: true
+
+AnalyticsHomeRanking:
+  type: object
+  additionalProperties: false
+  required: [availability, metric, description, items]
+  properties:
+    availability:
+      type: string
+      enum: [available, unavailable]
+    metric:
+      type: string
+      enum: [container_interactions]
+    description:
+      type: string
+    items:
+      type: array
+      items:
+        $ref: '#/AnalyticsHomeRankingItem'
+
+AnalyticsHomeRankingItem:
+  type: object
+  additionalProperties: false
+  required: [position, player_id, display_name, value]
+  properties:
+    position: {type: integer, minimum: 1}
+    player_id: {type: integer, format: int64}
+    display_name: {type: string, nullable: true}
+    value: {type: integer, format: int64, minimum: 0}
+
+AnalyticsHomeHallOfFame:
+  type: object
+  additionalProperties: false
+  required: [availability, metric, description, reason, items]
+  properties:
+    availability:
+      type: string
+      enum: [available, unavailable]
+    metric:
+      type: string
+      enum: [token_holders]
+    description: {type: string}
+    reason: {type: string}
+    items:
+      type: array
+      items:
+        $ref: '#/AnalyticsHomeRankingItem'
+
+AnalyticsHomeActivity:
+  type: object
+  additionalProperties: false
+  required: [id, event_type, player_id, player_name, match_id, observed_value, received_at, event_time_seconds, description]
+  properties:
+    id: {type: string}
+    event_type:
+      type: string
+      enum: [container_interaction, treasure_event, prize_handler_grant]
+    player_id: {type: integer, format: int64, nullable: true}
+    player_name: {type: string, nullable: true}
+    match_id: {type: integer, format: int64}
+    observed_value: {type: string, nullable: true}
+    received_at:
+      type: string
+      format: date-time
+      description: Receipt time of the processing attempt, not the event occurrence.
+    event_time_seconds:
+      type: number
+      format: double
+      nullable: true
+      description: Match-relative time reported by the parser.
+    description:
+      type: string
+
+AnalyticsOverview:
+  type: object
+  additionalProperties: false
+  required: [generated_at, metrics]
+  properties:
+    generated_at:
+      type: string
+      format: date-time
+    metrics:
+      type: array
+      items:
+        $ref: '#/AnalyticsOverviewMetric'
+    notes:
+      type: array
+      items: {type: string}
+
+AnalyticsOverviewMetric:
+  type: object
+  additionalProperties: false
+  required: [metric, availability]
+  properties:
+    metric:
+      type: string
+      enum:
+      - matches_recorded
+      - identified_players
+      - container_interactions_observed
+      - treasure_events_observed
+      - prize_handler_grants_observed
+      - confirmed_chest_opens
+      - tokens_found
+      - treasure_count_from_chest
+    availability:
+      type: string
+      enum: [available, unavailable]
+    value:
+      type: integer
+      format: int64
+      nullable: true
+      minimum: 0
+    reason:
+      type: string
+      nullable: true
+
+AnalyticsActivityItem:
+  type: object
+  additionalProperties: false
+  required: [id, source, match_id, received_at]
+  properties:
+    id:
+      type: integer
+      format: int64
+    source:
+      type: string
+      enum: [container_interaction, treasure_event, prize_handler_grant]
+    match_id:
+      type: integer
+      format: int64
+    player_id:
+      type: integer
+      format: int64
+      nullable: true
+    player_name:
+      type: string
+      nullable: true
+    event_time_seconds:
+      type: number
+      format: double
+      nullable: true
+    received_at:
+      type: string
+      format: date-time
+      description: Time the corresponding parser snapshot was received, not the event's wall-clock occurrence.
+    observed_value:
+      type: string
+      nullable: true
+      description: Source label, prize ID, or handler. It is not a classified reward.
+
+AnalyticsRankingItem:
+  type: object
+  additionalProperties: false
+  required: [rank, player_id, metric, value, sample_size]
+  properties:
+    rank: {type: integer, minimum: 1}
+    player_id: {type: integer, format: int64}
+    display_name: {type: string, nullable: true}
+    metric:
+      type: string
+      enum:
+      - matches_played
+      - wins
+      - kills
+      - team_kills
+      - average_placement
+      - container_interactions
+      - treasure_events
+      - prize_handler_grants
+    value: {type: number, format: double}
+    sample_size:
+      type: integer
+      format: int64
+      description: Number of observed matches or events used for the metric.
+
+PlayerAnalyticsSummary:
+  type: object
+  additionalProperties: false
+  required:
+  - player_id
+  - epic_id
+  - display_name
+  - matches_played
+  - wins
+  - kills
+  - team_kills
+  - average_placement
+  - container_interactions_observed
+  - classified_container_interactions
+  - unclassified_container_interactions
+  - ammo_boxes_observed
+  - food_boxes_observed
+  - other_containers_observed
+  - destroyed_containers_observed
+  - treasure_events_observed
+  - average_interactions_per_covered_match
+  - average_chests_per_covered_match
+  - record_interactions_in_match
+  - record_chests_in_match
+  - matches_with_container_coverage
+  - first_match_at
+  - last_match_at
+  - container_categories
+  - playlists
+  - daily_history
+  properties:
+    player_id: {type: integer, format: int64}
+    epic_id: {type: string, nullable: true}
+    display_name: {type: string, nullable: true}
+    matches_played: {type: integer, format: int64}
+    wins:
+      type: integer
+      format: int64
+      nullable: true
+      description: Count of matches with an observed placement of 1.
+    kills:
+      type: integer
+      format: int64
+      nullable: true
+      description: Sum of participant kills; distinct from event rows.
+    team_kills:
+      type: integer
+      format: int64
+      nullable: true
+    average_placement:
+      type: number
+      format: double
+      nullable: true
+      description: Computed only over matches with an observed placement.
+    sample_start:
+      type: string
+      format: date-time
+      nullable: true
+    sample_end:
+      type: string
+      format: date-time
+      nullable: true
+    first_match_at:
+      type: string
+      format: date-time
+      nullable: true
+    last_match_at:
+      type: string
+      format: date-time
+      nullable: true
+    container_interactions_observed: {type: integer, format: int64}
+    classified_container_interactions: {type: integer, format: int64}
+    unclassified_container_interactions: {type: integer, format: int64}
+    ammo_boxes_observed: {type: integer, format: int64}
+    food_boxes_observed: {type: integer, format: int64}
+    other_containers_observed: {type: integer, format: int64}
+    destroyed_containers_observed:
+      type: integer
+      format: int64
+      description: Interactions where the Replay explicitly reports destroyed=true.
+    treasure_events_observed:
+      type: integer
+      format: int64
+      description: Events explicitly linked to this player; not a classified reward count.
+    average_interactions_per_covered_match:
+      type: number
+      format: double
+      nullable: true
+      description: Calculated only when the latest successful Normal/Full snapshot contains an observations.containerInteractions array.
+    average_chests_per_covered_match:
+      type: number
+      format: double
+      nullable: true
+      description: Classified chest interactions per covered match, not confirmed opens.
+    record_interactions_in_match: {type: integer, format: int64, nullable: true}
+    record_chests_in_match: {type: integer, format: int64, nullable: true}
+    matches_with_container_coverage: {type: integer, format: int64}
+    container_categories:
+      type: array
+      items: {$ref: '#/PlayerContainerCategory'}
+    playlists:
+      type: array
+      items: {$ref: '#/PlayerAnalyticsPlaylist'}
+    daily_history:
+      type: array
+      items: {$ref: '#/PlayerAnalyticsDaily'}
+
+PlayerContainerCategory:
+  type: object
+  additionalProperties: false
+  required: [category, observed_interactions, percentage]
+  properties:
+    category:
+      type: string
+      enum: [standard_chest, buried_chest, rare_chest, relic_chest, spirit_chest, ammo_box, food_box, loot_cannon, other_container, unclassified]
+    observed_interactions: {type: integer, format: int64}
+    percentage:
+      type: number
+      format: double
+      description: Share of all observed interactions for this player, including unclassified interactions.
+
+PlayerAnalyticsPlaylist:
+  type: object
+  additionalProperties: false
+  required:
+  - playlist
+  - matches_played
+  - interactions_observed
+  - chests_observed
+  - matches_with_container_coverage
+  - average_interactions_per_covered_match
+  - average_chests_per_covered_match
+  - record_interactions_in_match
+  - record_chests_in_match
+  - wins
+  - placement_distribution
+  properties:
+    playlist: {type: string, nullable: true}
+    matches_played: {type: integer, format: int64}
+    interactions_observed: {type: integer, format: int64}
+    chests_observed: {type: integer, format: int64, description: Classified chest interactions; not confirmed opens.}
+    matches_with_container_coverage: {type: integer, format: int64}
+    average_interactions_per_covered_match: {type: number, format: double, nullable: true}
+    average_chests_per_covered_match: {type: number, format: double, nullable: true}
+    record_interactions_in_match: {type: integer, format: int64, nullable: true}
+    record_chests_in_match: {type: integer, format: int64, nullable: true}
+    wins: {type: integer, format: int64, nullable: true}
+    placement_distribution:
+      type: array
+      items:
+        type: object
+        additionalProperties: false
+        required: [placement, matches]
+        properties:
+          placement: {type: integer}
+          matches: {type: integer, format: int64}
+
+PlayerAnalyticsDaily:
+  type: object
+  additionalProperties: false
+  required: [date, matches_played, matches_with_container_coverage, container_interactions_observed, chests_observed, treasure_events_observed]
+  properties:
+    date: {type: string, format: date}
+    matches_played: {type: integer, format: int64}
+    matches_with_container_coverage: {type: integer, format: int64}
+    container_interactions_observed: {type: integer, format: int64, nullable: true}
+    chests_observed: {type: integer, format: int64, nullable: true}
+    treasure_events_observed: {type: integer, format: int64}
+
+PlayerAnalyticsHistoryItem:
+  type: object
+  additionalProperties: false
+  required: [match_id, match_player_id, container_interactions_observed, classified_container_interactions, destroyed_containers_observed, treasure_events_observed, container_data_covered, container_categories]
+  properties:
+    match_id: {type: integer, format: int64}
+    match_player_id: {type: integer, format: int64}
+    match_start_at:
+      type: string
+      format: date-time
+      nullable: true
+    playlist:
+      type: string
+      nullable: true
+    map_info:
+      type: string
+      nullable: true
+    placement:
+      type: integer
+      nullable: true
+    kills:
+      type: integer
+      nullable: true
+    team_kills:
+      type: integer
+      nullable: true
+    total_players: {type: integer, nullable: true}
+    container_interactions_observed: {type: integer, format: int64}
+    classified_container_interactions: {type: integer, format: int64}
+    destroyed_containers_observed: {type: integer, format: int64}
+    treasure_events_observed: {type: integer, format: int64}
+    container_data_covered:
+      type: boolean
+      description: True only when the latest successful Normal/Full snapshot contains an observations.containerInteractions array.
+    container_categories:
+      type: array
+      items: {$ref: '#/PlayerContainerCategory'}
+
+PlayerTeammate:
+  type: object
+  additionalProperties: false
+  required: [player_id, epic_id, display_name, matches_together, last_shared_match_at, shared_matches]
+  properties:
+    player_id: {type: integer, format: int64}
+    epic_id: {type: string, nullable: true}
+    display_name: {type: string, nullable: true}
+    matches_together: {type: integer, format: int64}
+    last_shared_match_at: {type: string, format: date-time, nullable: true}
+    shared_matches:
+      type: array
+      maxItems: 10
+      items:
+        type: object
+        additionalProperties: false
+        required: [match_id, match_start_at, playlist]
+        properties:
+          match_id: {type: integer, format: int64}
+          match_start_at: {type: string, format: date-time, nullable: true}
+          playlist: {type: string, nullable: true}
+
+PlayerTreasureEvent:
+  type: object
+  additionalProperties: false
+  required: [id, match_id, match_start_at, playlist, prize_id, source_container, time_seconds, player_name, classification, player_attribution]
+  properties:
+    id: {type: integer, format: int64}
+    match_id: {type: integer, format: int64}
+    match_start_at: {type: string, format: date-time, nullable: true}
+    playlist: {type: string, nullable: true}
+    prize_id: {type: string, nullable: true, description: Original parser value; not a classified reward name.}
+    source_container: {type: string, nullable: true, description: Original parser source label.}
+    time_seconds: {type: number, format: double, nullable: true, description: "Match-relative time, not wall-clock event time."}
+    player_name: {type: string, nullable: true}
+    classification:
+      type: string
+      enum: [unclassified]
+    player_attribution:
+      type: string
+      enum: [direct]
+      description: The event player replay ID matched this player's participant in the same match.
+
+PlayerComparison:
+  type: object
+  additionalProperties: false
+  required: [player_id, summary]
+  properties:
+    player_id: {type: integer, format: int64}
+    summary:
+      $ref: '#/PlayerAnalyticsSummary'
+
+ContainerAnalytics:
+  type: object
+  additionalProperties: false
+  required: [container_label, observed_interactions]
+  properties:
+    container_label: {type: string}
+    observed_interactions: {type: integer, format: int64}
+    identified_players: {type: integer, format: int64}
+    matches: {type: integer, format: int64}
+
+TreasureEventAnalytics:
+  type: object
+  additionalProperties: false
+  required: [prize_id, observed_events]
+  properties:
+    prize_id: {type: string}
+    observed_events: {type: integer, format: int64}
+    identified_players: {type: integer, format: int64}
+
+PrizeHandlerGrantAnalytics:
+  type: object
+  additionalProperties: false
+  required: [observed_grants]
+  properties:
+    handler: {type: string, nullable: true}
+    observed_grants: {type: integer, format: int64}
+    identified_players: {type: integer, format: int64}
+
+VehicleObservationAnalytics:
+  type: object
+  additionalProperties: false
+  required: [vehicle_path, observed_samples]
+  properties:
+    vehicle_path: {type: string, nullable: true}
+    observed_samples: {type: integer, format: int64}
+    identified_players: {type: integer, format: int64}
+    matches: {type: integer, format: int64}
+
+SafeZoneAnalytics:
+  type: object
+  additionalProperties: false
+  required: [source_index, matches_observed]
+  properties:
+    source_index: {type: integer, format: int32}
+    matches_observed: {type: integer, format: int64}
+    average_radius:
+      type: number
+      format: double
+      nullable: true

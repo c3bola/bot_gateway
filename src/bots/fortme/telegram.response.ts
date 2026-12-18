@@ -1,0 +1,84 @@
+import { Context, Telegram } from 'telegraf';
+import { IncomingMessage, isNotModified, isPermanent, messageOf, sleep, threadOf } from '../../core/telegram/message';
+import { DirectMessage, FortmeResponse } from './api.types';
+import { edit, MessageRef, Outgoing, remove, resolveFile, send, SentMessage, Target } from './telegram.sender';
+
+async function toOutgoing(response: FortmeResponse | DirectMessage): Promise<Outgoing> {
+  const type = !response.type || response.type === 'temporary_message' || response.type === 'none' ? 'text' : response.type;
+  const caption = 'caption' in response ? response.caption : undefined;
+  return {
+    type, text: type === 'text' ? response.text : caption ?? response.text, file: type === 'text' ? undefined : await resolveFile(response),
+    parseMode: response.parseMode, markup: response.replyMarkup,
+  };
+}
+
+function targetOf(ctx: Context, response: FortmeResponse): Target {
+  const message = messageOf(ctx) ?? (ctx.callbackQuery?.message as IncomingMessage | undefined);
+  return {
+    chatId: ctx.chat!.id, threadId: threadOf(message), replyTo: response.replyToMessageId,
+    receiverUserId: response.ephemeral && ctx.chat!.type !== 'private' ? ctx.from!.id : undefined,
+  };
+}
+
+/** Envia a resposta de um comando. `none` significa que o bot não deve dizer nada. */
+export async function sendResponse(ctx: Context, response: FortmeResponse): Promise<SentMessage | null> {
+  sendDirectMessages(ctx.telegram, response.directMessages);
+  return response.type === 'none' ? null : send(ctx.telegram, targetOf(ctx, response), await toOutgoing(response));
+}
+
+/** Aplica a resposta de um botão sobre a mensagem em que ele está. */
+export async function applyToMessage(ctx: Context, response: FortmeResponse): Promise<void> {
+  const answer = response.callbackAnswer;
+  await ctx.answerCbQuery(answer?.text?.slice(0, 200), { show_alert: answer?.showAlert }).catch(() => undefined);
+  sendDirectMessages(ctx.telegram, response.directMessages);
+
+  const message = ctx.callbackQuery?.message as (IncomingMessage & { ephemeral_message_id?: number }) | undefined;
+  if (!message) return;
+  const ref: MessageRef = { chatId: message.chat.id, messageId: message.message_id, ephemeralId: message.ephemeral_message_id, userId: ctx.from!.id };
+
+  if (response.action === 'delete') return remove(ctx.telegram, ref);
+  if (response.type === 'none') {
+    if (response.replyMarkup) await ignoreUnchanged(edit(ctx.telegram, ref, 'MessageReplyMarkup', { reply_markup: response.replyMarkup }));
+    return;
+  }
+
+  const content = await toOutgoing(response);
+  const target = targetOf(ctx, response);
+  if (response.action !== 'replace') {
+    // Um menu visível só para a pessoa continua assim quando precisa ser reenviado.
+    if (ref.ephemeralId) target.receiverUserId = ref.userId;
+    const isMedia = Boolean(message.photo ?? message.video ?? message.animation ?? message.document);
+    try {
+      if (content.type === 'text' && !isMedia) {
+        return await ignoreUnchanged(edit(ctx.telegram, ref, 'MessageText', {
+          text: content.text || ' ', parse_mode: content.parseMode ?? 'HTML', link_preview_options: { is_disabled: true }, reply_markup: content.markup }));
+      }
+      if (content.type !== 'text' && isMedia && !ref.ephemeralId) {
+        return await ignoreUnchanged(edit(ctx.telegram, ref, 'MessageMedia', {
+          media: { type: content.type, media: content.file, caption: content.text, parse_mode: content.parseMode ?? 'HTML' }, reply_markup: content.markup }));
+      }
+    } catch (error) {
+      // Mensagem antiga demais ou já apagada: segue com uma nova.
+      if (!isPermanent(error)) throw error;
+    }
+  }
+  // Envia antes de apagar, para uma falha não deixar a pessoa sem o menu.
+  await send(ctx.telegram, { ...target, replyTo: target.replyTo ?? message.reply_to_message?.message_id }, content);
+  await remove(ctx.telegram, ref);
+}
+
+const ignoreUnchanged = async (operation: Promise<unknown>): Promise<void> => {
+  await operation.catch((error) => {
+    if (!isNotModified(error)) throw error;
+  });
+};
+
+/** Avisos para outras pessoas saem em segundo plano; quem bloqueou o bot é ignorado. */
+export function sendDirectMessages(telegram: Telegram, messages: DirectMessage[] = []): void {
+  void (async () => {
+    for (const message of messages) {
+      await toOutgoing(message).then((content) => send(telegram, { chatId: message.chatId, threadId: message.threadId }, content)).catch(() => undefined);
+      await sleep(120);
+    }
+  })();
+}

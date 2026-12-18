@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.cjs",
+    "webhooks:set": "node dist/setWebhooks.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@fastify/multipart": "^10.1.10",
     "dotenv": "^17.4.2",
     "fastify": "^5.12.4",
     "pg": "^8.23.0",

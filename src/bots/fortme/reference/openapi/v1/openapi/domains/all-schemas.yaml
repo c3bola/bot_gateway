@@ -1,0 +1,258 @@
+# Technical schema aggregator used by the root OpenAPI document.
+schemas:
+  TelegramAuthPayload:
+    $ref: ./auth/schemas/telegramAuthPayload.yaml#/TelegramAuthPayload
+
+  ProviderAuthPayload:
+    $ref: ./auth/schemas/providerAuthPayload.yaml#/ProviderAuthPayload
+
+  SessionContext:
+    $ref: ./auth/schemas/sessionContext.yaml#/SessionContext
+
+  UserContext:
+    $ref: ./auth/schemas/userContext.yaml#/UserContext
+
+  BotAccess:
+    $ref: ./auth/schemas/botAccess.yaml#/BotAccess
+
+  NavSection:
+    $ref: ./auth/schemas/navSection.yaml#/NavSection
+
+  NavItem:
+    $ref: ./auth/schemas/navItem.yaml#/NavItem
+
+  GroupSummary:
+    $ref: ./groups/schemas/groupSummary.yaml#/GroupSummary
+
+  GroupDetail:
+    $ref: ./groups/schemas/groupDetail.yaml#/GroupDetail
+
+  UpdateGroupRequest:
+    $ref: ./groups/schemas/updateGroupRequest.yaml#/UpdateGroupRequest
+
+  AvailableChannel:
+    $ref: ./groups/schemas/availableChannel.yaml#/AvailableChannel
+
+  GroupConfig:
+    $ref: ./groups/schemas/groupConfig.yaml#/GroupConfig
+
+  ModerationBotStatus:
+    $ref: ./groups/schemas/moderationBotStatus.yaml#/ModerationBotStatus
+
+  TopicCreateRequest:
+    $ref: ./groups/schemas/topicCreateRequest.yaml#/TopicCreateRequest
+
+  TopicPatchRequest:
+    $ref: ./groups/schemas/topicPatchRequest.yaml#/TopicPatchRequest
+
+  BlacklistItem:
+    $ref: ./groups/schemas/blacklistItem.yaml#/BlacklistItem
+
+  NewBlacklistItem:
+    $ref: ./groups/schemas/newBlacklistItem.yaml#/NewBlacklistItem
+
+  Member:
+    $ref: ./members/schemas/member.yaml#/Member
+
+  TimelineEvent:
+    $ref: ./members/schemas/timelineEvent.yaml#/TimelineEvent
+
+  StaffNote:
+    $ref: ./members/schemas/staffNote.yaml#/StaffNote
+
+  ModerationAction:
+    $ref: ./members/schemas/moderationAction.yaml#/ModerationAction
+
+  VipMember:
+    $ref: ./vips/schemas/vipMember.yaml#/VipMember
+
+  VipBenefits:
+    $ref: ./vips/schemas/vipBenefits.yaml#/VipBenefits
+
+  VipPlanUpdate:
+    $ref: ./vips/schemas/vipPlanUpdate.yaml#/VipPlanUpdate
+
+  VipBenefitPatch:
+    $ref: ./vips/schemas/vipBenefitPatch.yaml#/VipBenefitPatch
+
+  Announcement:
+    $ref: ./announcements/schemas/announcement.yaml#/Announcement
+
+  NewAnnouncement:
+    $ref: ./announcements/schemas/newAnnouncement.yaml#/NewAnnouncement
+
+  Giveaway:
+    $ref: ./giveaways/schemas/giveaway.yaml#/Giveaway
+
+  NewGiveaway:
+    $ref: ./giveaways/schemas/newGiveaway.yaml#/NewGiveaway
+  
+  Module:
+    $ref: ./resources/schemas/module.yaml
+
+  Command:
+    $ref: ./resources/schemas/command.yaml
+
+  CommandUpdate:
+    $ref: ./resources/schemas/commandUpdate.yaml
+
+  CommandPermissionsUpdate:
+    $ref: ./resources/schemas/commandPermissionsUpdate.yaml
+
+  DynamicVariable:
+    $ref: ./resources/schemas/dynamicVariable.yaml
+
+  ContentBase:
+    $ref: ./contents/schemas/contentBase.yaml
+    
+  ElementalVariant:
+    $ref: ./contents/schemas/elementalVariant.yaml
+    
+  Elemental:
+    $ref: ./contents/schemas/elemental.yaml
+    
+  SkinStyle:
+    $ref: ./contents/schemas/skinStyle.yaml
+    
+  Skin:
+    $ref: ./contents/schemas/skin.yaml
+    
+  Content:
+    $ref: ./contents/schemas/content.yaml
+
+  ReplayFile:
+    $ref: ./replay/schemas/replayFile.yaml#/ReplayFile
+
+  ReplayError:
+    $ref: ./replay/schemas/replayError.yaml#/ReplayError
+
+  ReplayErrorResponse:
+    $ref: ./replay/schemas/responses.yaml#/ReplayErrorResponse
+
+  Pagination:
+    $ref: ./replay/schemas/responses.yaml#/Pagination
+
+  ReplayPage:
+    $ref: ./replay/schemas/responses.yaml#/ReplayPage
+
+  ReplayObject:
+    $ref: ./replay/schemas/responses.yaml#/ReplayObject
+
+  ReplayEnvelope:
+    $ref: ./replay/schemas/responses.yaml#/ReplayEnvelope
+
+  ReplayProcessingAttempt:
+    $ref: ./replay/schemas/replayProcessingAttempt.yaml#/ReplayProcessingAttempt
+
+  ReplayIngestionRequest:
+    $ref: ./replay/schemas/ingestion.yaml#/ReplayIngestionRequest
+
+  ReplayAnalyzerVersionInput:
+    $ref: ./replay/schemas/ingestion.yaml#/ReplayAnalyzerVersionInput
+
+  ReplayData:
+    $ref: ./replay/schemas/snapshot.yaml#/ParserReplayData
+
+  Match:
+    $ref: ./replay/schemas/match.yaml#/Match
+
+  MatchStats:
+    $ref: ./replay/schemas/match.yaml#/MatchStats
+
+  MatchPlayer:
+    $ref: ./replay/schemas/matchPlayer.yaml#/MatchPlayer
+
+  Player:
+    $ref: ./replay/schemas/matchPlayer.yaml#/Player
+
+  PlayerMatchStats:
+    $ref: ./replay/schemas/matchPlayer.yaml#/PlayerMatchStats
+
+  ContainerInteraction:
+    $ref: ./replay/schemas/observations.yaml#/ContainerInteraction
+
+  ReplayDiagnosticAttemptSummary:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticAttemptSummary
+  ReplayDiagnosticAttemptPage:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticAttemptPage
+  ReplayDiagnosticAttemptDetail:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticAttemptDetail
+  ReplayDiagnosticsHealth:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticsHealth
+  ReplayDiagnosticsMetrics:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticsMetrics
+  ReplayContainerDiagnostics:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayContainerDiagnostics
+
+  MatchTeam:
+    $ref: ./replay/schemas/team.yaml#/MatchTeam
+
+  EventElimination:
+    $ref: ./replay/schemas/elimination.yaml#/EventElimination
+
+  KillFeedEntry:
+    $ref: ./replay/schemas/elimination.yaml#/KillFeedEntry
+
+  MapSnapshot:
+    $ref: ./replay/schemas/map.yaml#/MapSnapshot
+
+  MovementSample:
+    $ref: ./replay/schemas/observations.yaml#/MovementSample
+
+  MovementSamplePage:
+    $ref: ./replay/schemas/observations.yaml#/MovementSamplePage
+
+  WeaponObservation:
+    $ref: ./replay/schemas/observations.yaml#/WeaponObservation
+
+  EquippedItemObservation:
+    $ref: ./replay/schemas/observations.yaml#/EquippedItemObservation
+
+  DroppedItemObservation:
+    $ref: ./replay/schemas/observations.yaml#/DroppedItemObservation
+
+  TreasureEvent:
+    $ref: ./replay/schemas/observations.yaml#/TreasureEvent
+
+  PrizeHandlerGrant:
+    $ref: ./replay/schemas/observations.yaml#/PrizeHandlerGrant
+
+  AnalyticsOverview:
+    $ref: ./analytics/schemas/analytics.yaml#/AnalyticsOverview
+
+  AnalyticsOverviewMetric:
+    $ref: ./analytics/schemas/analytics.yaml#/AnalyticsOverviewMetric
+
+  AnalyticsActivityItem:
+    $ref: ./analytics/schemas/analytics.yaml#/AnalyticsActivityItem
+
+  AnalyticsRankingItem:
+    $ref: ./analytics/schemas/analytics.yaml#/AnalyticsRankingItem
+
+  PlayerAnalyticsSummary:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerAnalyticsSummary
+
+  PlayerAnalyticsHistoryItem:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerAnalyticsHistoryItem
+  PlayerTeammate:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerTeammate
+  PlayerTreasureEvent:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerTreasureEvent
+
+  PlayerComparison:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerComparison
+
+  ContainerAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/ContainerAnalytics
+
+  TreasureEventAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/TreasureEventAnalytics
+
+  PrizeHandlerGrantAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/PrizeHandlerGrantAnalytics
+
+  VehicleObservationAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/VehicleObservationAnalytics
+
+  SafeZoneAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/SafeZoneAnalytics

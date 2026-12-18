@@ -1,0 +1,5 @@
+# Protected endpoints use the API's general Bearer JWT.
+bearerAuth:
+  type: http
+  scheme: bearer
+  bearerFormat: JWT

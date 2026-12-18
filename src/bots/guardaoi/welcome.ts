@@ -1,0 +1,94 @@
+import { Telegraf, Telegram } from 'telegraf';
+import { BotRuntime } from '../../core/api/runtime';
+import { ActionRecord, Community, TelegramUser } from '../../core/api/types';
+import { registerAction } from '../../core/telegram/commands';
+import { esc, formatDateTime, fullName, mentionUser } from '../../core/telegram/html';
+import { sendLog } from '../../core/telegram/logs';
+import { button, deleteQuietly, editHtml, keyboard, toUser } from '../../core/telegram/message';
+import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
+import { detectScript, punishScript } from './filters';
+import { enforce, punish, rememberWelcome } from './moderation.actions';
+import { isChatAdmin, memberStatus, release, restrict } from './permissions';
+import { admitToSupport, isSupportChat } from './support';
+
+export async function handleJoin(telegram: Telegram, runtime: BotRuntime, group: Community, user: TelegramUser): Promise<void> {
+  if (await isSupportChat(runtime, group.chatId)) return admitToSupport(telegram, runtime, group, user);
+  if (isChatAdmin(await memberStatus(telegram, group.chatId, user.id))) return;
+
+  const { actions } = await runtime.moderationStatus(user.id);
+  const ban = actions.find((action) => action.type === 'ban');
+  if (ban) return repeatBan(telegram, runtime, group, user, ban);
+
+  const script = detectScript(fullName(user), group.config.autoDetection);
+  if (script) {
+    await punishScript(telegram, runtime, group, user, `Auto-detecção: caracteres ${script} no nome`);
+    if (group.config.autoDetection.globalAction === 'ban') return;
+  }
+
+  const member = await runtime.updateMember(user.id, { chatId: group.chatId, status: 'active' });
+  const mute = actions.find((action) => action.type === 'mute' && action.source !== 'rules' && (!action.groupId || action.groupId === group.id));
+  const isFree = member.rulesAccepted && !mute && script === null;
+  if (mute) await enforce(telegram, mute, user.id, [group.chatId]);
+  else if (isFree) await release(telegram, group.chatId, user.id).catch(() => undefined);
+  else if (!script) await restrict(telegram, group.chatId, user.id, group.config.permissions.newMembers).catch(() => undefined);
+
+  await sendWelcome(telegram, runtime, group, user);
+  const warns = actions.filter((action) => action.type === 'warn' && action.groupId === group.id).length;
+  await sendLog(telegram, runtime, 'boas-vindas', [
+    '#WELCOME 👋', `<b>• Nome:</b> ${mentionUser(user)}`, `<b>• ID:</b> <code>${user.id}</code>`, `<b>• Username:</b> ${user.username ? `@${user.username}` : 'não possui'}`,
+    `<b>• Grupo:</b> ${esc(group.name)}`, `<b>• Data:</b> ${formatDateTime(new Date())}`, '',
+    mute ? '🔇 <b>Mute:</b> reaplicado' : isFree ? '✅ <b>Status:</b> livre (regras aceitas)' : '🔒 <b>Status:</b> restrito (aguardando /livre)',
+    ...(warns ? [`⚠️ <b>Warns:</b> ${warns}/${group.config.punishments.warnLimit}`] : []),
+  ].join('\n'), keyboard([[button('🚫 Banir usuário', `ban_welcome_${user.id}_${group.chatId}`)]]));
+}
+
+/** Quem foi banido em um grupo da comunidade não entra nos outros. */
+async function repeatBan(telegram: Telegram, runtime: BotRuntime, group: Community, user: TelegramUser, ban: ActionRecord): Promise<void> {
+  const appliesHere = !ban.groupId || ban.groupId === group.id;
+  if (appliesHere) {
+    await enforce(telegram, ban, user.id, [group.chatId]);
+    return;
+  }
+  // Sem prazo no registro novo: a duração original é aproximada em horas para os dois vencerem juntos.
+  const durationHours = ban.expiresAt ? Math.max(1, Math.ceil((Date.parse(ban.expiresAt) - Date.now()) / 3_600_000)) : undefined;
+  await punish(telegram, runtime, {
+    type: 'ban', user, chatId: group.chatId, source: 'auto-ban-elsewhere', durationHours, reason: `Banido em ${ban.groupName ?? 'outro grupo'}: ${ban.reason ?? 'sem motivo'}`.slice(0, 500),
+  }, { userId: user.id, name: fullName(user), username: user.username, by: 'Sistema (ban em outro grupo)' });
+}
+
+async function sendWelcome(telegram: Telegram, runtime: BotRuntime, group: Community, user: TelegramUser): Promise<void> {
+  const { welcome, messages, nightMode, buttons } = group.config;
+  const template = (group.state.nightActive && messages.welcomeNight) || messages.welcome;
+  if (!welcome.status || !template.trim()) return;
+  const { html, buttons: inline } = renderTemplate(template, { username: mentionUser(user), start: nightMode.start, end: nightMode.end, group: esc(group.name) });
+  if (welcome.deletePrevious) await deleteQuietly(telegram, group.chatId, group.state.welcomeMessageId);
+  const sent = await sendTemplate(telegram, group.chatId, { html, buttons: [...inline, ...buttons.map(({ text, url }) => [{ text, url }])] }).catch((error) => {
+    console.error(`[GuardaOi] Boas-vindas não enviadas em ${group.name}:`, error instanceof Error ? error.message : error);
+    return null;
+  });
+  if (!sent) return;
+  await rememberWelcome(group.chatId, user.id, sent.message_id);
+  await runtime.updateCommunity(group.chatId, { state: { welcomeMessageId: sent.message_id } });
+}
+
+export async function handleLeave(telegram: Telegram, runtime: BotRuntime, group: Community, user: TelegramUser, kicked: boolean): Promise<void> {
+  await runtime.updateMember(user.id, { chatId: group.chatId, status: kicked ? 'kicked' : 'left' });
+  if (kicked || !group.config.messages.leave.trim()) return;
+  const { html, buttons } = renderTemplate(group.config.messages.leave, { username: mentionUser(user), group: esc(group.name) });
+  await sendTemplate(telegram, group.chatId, { html, buttons }).catch(() => undefined);
+}
+
+export function registerWelcomeButtons(bot: Telegraf, runtime: BotRuntime): void {
+  registerAction(bot, runtime, /^ban_welcome_(\d+)_(-?\d+)$/, 'admin', async (ctx, [, user, chat]) => {
+    const userId = Number(user);
+    const chatId = Number(chat);
+    if (isChatAdmin(await memberStatus(ctx.telegram, chatId, userId))) return ctx.answerCbQuery('❌ Não é possível punir administradores do grupo.', { show_alert: true });
+    const person = await ctx.telegram.getChatMember(chatId, userId).then((member) => toUser(member.user), () => ({ id: userId } as TelegramUser));
+    const result = await punish(ctx.telegram, runtime, { type: 'ban', user: person, chatId, moderatorId: ctx.from!.id, source: 'manual', reason: 'Banido pelas boas-vindas' },
+      { userId, name: fullName(person), username: person.username, by: fullName(toUser(ctx.from!)) });
+    if (result.failed) return ctx.answerCbQuery('❌ O Telegram recusou o banimento. Verifique minhas permissões.', { show_alert: true });
+    const message = ctx.callbackQuery!.message;
+    await editHtml(ctx, `${esc(message && 'text' in message ? message.text : '')}\n\n🚫 <b>BANIDO</b> por ${mentionUser(toUser(ctx.from!))} em ${formatDateTime(new Date())}`,
+      keyboard([[button('🔓 Desbanir usuário', `unban_${userId}_${chatId}`)]]));
+  });
+}

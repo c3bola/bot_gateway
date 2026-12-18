@@ -1,103 +1,73 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Telegraf } from 'telegraf';
-import { botRepository } from './repositories/BotRepository';
-import { setupFortme } from '../bots/fortme/fortme.entry';
+import type { Update } from 'telegraf/types';
+import { setupFortme } from '../bots/fortme';
 import { setupGuardaoi } from '../bots/guardaoi/guardaoi.entry';
-import { scheduler } from './ConcurrencyScheduler'; // <-- Importação do agendador
-import { TelegramLogger } from './TelegramLogger';
+import { setupSorteio } from '../bots/sorteio/sorteio.entry';
+import { config } from '../config/env';
+import { BotRuntime } from './api/runtime';
+import { scheduler } from './ConcurrencyScheduler';
 import { IdempotencyManager } from './IdempotencyManager';
+import { sameSecret } from './internalAuth';
+import { Schedule } from './jobs/schedule';
+import { botRepository } from './repositories/BotRepository';
+import { registerLifecycle } from './telegram/lifecycle';
+import { reportError } from './telegram/logs';
 
-const moduleStrategies: Record<string, (bot: Telegraf, botId: string) => void> = {
-  'Engajamento': setupFortme,
-  'Moderação': setupGuardaoi,
-};
+export type BotKind = 'fortme' | 'guardaoi' | 'sorteio';
+export interface RunningBot { id: string; kind: BotKind; telegraf: Telegraf; runtime: BotRuntime }
+
+const KIND_BY_CATEGORY: Record<string, BotKind> = { 'Engajamento': 'fortme', 'Moderação': 'guardaoi', 'Sorteios': 'sorteio' };
+/** O IO Guard é o ambiente de testes do GuardaOi, com dados e comandos próprios. */
+const KIND_BY_ID: Record<string, BotKind> = { ioguard: 'guardaoi' };
+const SETUP: Record<BotKind, (bot: Telegraf, runtime: BotRuntime) => Schedule[]> = { fortme: setupFortme, guardaoi: setupGuardaoi, sorteio: setupSorteio };
 
 export class BotRegistry {
-  private bots: Map<string, Telegraf> = new Map();
+  private readonly bots = new Map<string, RunningBot>();
+  private readonly schedules: Schedule[] = [];
 
-  public async loadAndConfigureRoutes(fastify: FastifyInstance) {
-    try {
-      const activeBots = await botRepository.getActiveBots();
+  get(botId: string): RunningBot | undefined {
+    return this.bots.get(botId);
+  }
 
-      for (const botData of activeBots) {
-        const routeSlug = botData.id_bot.trim(); 
-        const effectiveBotId = routeSlug === 'ioguard' ? 'guardaoi' : routeSlug;
-        const effectiveCategory = routeSlug === 'ioguard' ? 'Moderação' : botData.category;
+  ofKind(kind: BotKind): RunningBot[] {
+    return [...this.bots.values()].filter((bot) => bot.kind === kind);
+  }
 
-        const bot = new Telegraf(botData.bot_token);
-        const setupStrategy = moduleStrategies[effectiveCategory];
-        
-        if (setupStrategy) {
-          setupStrategy(bot, effectiveBotId);
-        } else {
-          console.warn(`[Aviso] Nenhuma estratégia para a categoria: ${effectiveCategory}`);
-        }
-
-        // Bot-specific failure isolation. We catch errors and forward them to the Logger.
-        bot.catch((err, ctx) => {
-          // Log locally for server observability
-          console.error(`[Erro - Bot: ${effectiveBotId}]`, err);
-
-          // Extract useful context without passing the entire heavy Telegraf object
-          const errorContext = {
-            updateType: ctx.updateType,
-            chatId: ctx.chat?.id,
-            userId: ctx.from?.id
-          };
-
-          // Send the alert asynchronously without blocking the event loop
-          TelegramLogger.sendErrorLog({
-            botId: effectiveBotId,
-            error: err as Error,
-            context: errorContext
-          });
-        });
-        this.bots.set(routeSlug, bot);
-
-       // 1. Defina uma interface básica para ajudar o TypeScript a entender o payload
-        interface TelegramUpdate {
-          update_id?: number;
-          [key: string]: any; // Permite outras propriedades dinâmicas do Telegram
-        }
-
-        fastify.post(
-          `/webhook/${routeSlug}`, 
-          async (request: FastifyRequest<{ Body: TelegramUpdate }>, reply: FastifyReply) => {
-            
-            // 2. Tipamos o body recebido do Fastify
-            const updateBody = request.body;
-            const updateId = updateBody?.update_id;
-
-            // Verificação de Idempotência
-            if (updateId) {
-              const isNew = await IdempotencyManager.isNewUpdate(effectiveBotId, updateId);
-              if (!isNew) {
-                console.warn(`[BotRegistry] Duplicate update ignored. Bot: ${effectiveBotId}, UpdateID: ${updateId}`);
-                return reply.status(200).send({ ok: true, note: 'duplicate_ignored' });
-              }
-            }
-
-            // 3. Encapsulamento da tarefa com "as any" para satisfazer a tipagem estrita do Telegraf
-            const updateTask = async () => {
-              await bot.handleUpdate(updateBody as any);
-            };
-
-            // Envio para o agendador
-            const accepted = scheduler.schedule(effectiveBotId, updateTask);
-
-            if (!accepted) {
-              console.warn(`[BotRegistry] Overload detected. Update dropped for ${effectiveBotId}`);
-            }
-
-            return reply.status(200).send({ ok: true });
-          }
-        );
-
-        console.log(`[BotRegistry] Rota /webhook/${routeSlug} ativa -> Processando como [${effectiveBotId}]`);
+  async loadAndConfigureRoutes(fastify: FastifyInstance): Promise<void> {
+    for (const { id_bot, bot_token, category } of await botRepository.getActiveBots()) {
+      const kind = KIND_BY_ID[id_bot] ?? KIND_BY_CATEGORY[category];
+      if (!kind) {
+        console.warn(`[BotRegistry] ${id_bot} ignorado: a categoria "${category}" ainda não tem bot no gateway.`);
+        continue;
       }
-    } catch (error) {
-      console.error('[BotRegistry] Falha ao configurar rotas:', error);
-      throw error;
+      this.add(fastify, id_bot, bot_token, kind);
     }
+  }
+
+  async stop(): Promise<void> {
+    await Promise.all(this.schedules.map((schedule) => schedule.stop()));
+  }
+
+  private add(fastify: FastifyInstance, id: string, token: string, kind: BotKind): void {
+    const telegraf = new Telegraf(token, { telegram: { apiRoot: config.TELEGRAM_API_ROOT, webhookReply: false } });
+    const runtime = new BotRuntime(id);
+    telegraf.catch((error, ctx) => reportError(telegraf, runtime, error, { updateType: ctx.updateType, chatId: ctx.chat?.id, userId: ctx.from?.id }));
+    registerLifecycle(telegraf, runtime);
+    this.schedules.push(...SETUP[kind](telegraf, runtime));
+    this.bots.set(id, { id, kind, telegraf, runtime });
+
+    fastify.post(`/webhook/${id}`, async (request: FastifyRequest<{ Body: Update }>, reply: FastifyReply) => {
+      if (config.TELEGRAM_WEBHOOK_SECRET
+        && !sameSecret(String(request.headers['x-telegram-bot-api-secret-token'] ?? ''), config.TELEGRAM_WEBHOOK_SECRET)) {
+        return reply.status(401).send({ ok: false });
+      }
+      const update = request.body;
+      if (update?.update_id && !await IdempotencyManager.isNewUpdate(id, update.update_id)) return { ok: true, note: 'duplicate_ignored' };
+      if (!scheduler.schedule(id, () => telegraf.handleUpdate(update))) console.warn(`[BotRegistry] Sobrecarga: update descartado para ${id}.`);
+      // 200 imediato: o Telegram reenviaria o update enquanto o bot trabalha.
+      return { ok: true };
+    });
+    console.log(`[BotRegistry] /webhook/${id} ativo (${kind}).`);
   }
 }

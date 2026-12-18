@@ -1,0 +1,57 @@
+import { Telegraf } from 'telegraf';
+import { BotRuntime } from '../../core/api/runtime';
+import { Subscriber } from '../../core/api/types';
+import { once } from '../../core/cache';
+import { every, Schedule } from '../../core/jobs/schedule';
+import { registerCommands } from '../../core/telegram/commands';
+import { formatDate, mentionPerson, saoPauloNow } from '../../core/telegram/html';
+import { sendLog } from '../../core/telegram/logs';
+import { replyHtml, sendPrivate, sleep } from '../../core/telegram/message';
+import { revokeSubscription } from './club.access';
+import { clubCommands, registerClubButtons } from './club.commands';
+import { generalCommands } from './general.commands';
+import { giveawayCommands, registerGiveawayButtons } from './giveaway.commands';
+
+const ROUTINE_TIME = '06:00';
+const TWO_DAYS = 2 * 86_400;
+
+export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
+  registerCommands(bot, runtime, { ...giveawayCommands(runtime), ...clubCommands(runtime), ...generalCommands(runtime) }, {
+    onAdminOnly: (ctx) => replyHtml(ctx, '❌ Apenas administradores podem usar este comando!'),
+  });
+  registerGiveawayButtons(bot, runtime);
+  registerClubButtons(bot, runtime);
+
+  return [every(300, `assinaturas de ${runtime.botId}`, async () => {
+    const { date, time } = saoPauloNow();
+    if (time >= ROUTINE_TIME && await once(`subscriptions:${runtime.botId}:${date}`, TWO_DAYS)) await runDailySubscriptions(bot, runtime);
+  })];
+}
+
+/** Avisa quem está para vencer e retira o acesso de quem venceu. A API só devolve quem ainda não foi tratado. */
+export async function runDailySubscriptions(bot: Telegraf, runtime: BotRuntime): Promise<void> {
+  const { expiring, expired } = await runtime.dailySubscriptions();
+  const failed: Subscriber[] = [];
+  for (const subscriber of expiring) {
+    if (subscriber.telegramId) {
+      await sendPrivate(bot.telegram, subscriber.telegramId, `⏰ <b>Sua assinatura está quase no fim!</b>\n\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n\n💡 Use /pix para renovar e continuar no Clubinho.`);
+    }
+    await runtime.ackSubscription(subscriber.subscriptionId, 'expiry_notified');
+    await sleep(100);
+  }
+  for (const subscriber of expired) {
+    if (!subscriber.telegramId) {
+      await runtime.ackSubscription(subscriber.subscriptionId, 'access_revoked');
+      continue;
+    }
+    const result = await revokeSubscription(bot.telegram, runtime, subscriber.subscriptionId, subscriber.telegramId);
+    // Quem falhou volta na rotina de amanhã; o aviso sai só quando o acesso é de fato retirado.
+    if (result.failed.length) failed.push(subscriber);
+    else await sendPrivate(bot.telegram, subscriber.telegramId, '⌛ <b>Sua assinatura do Clubinho terminou.</b>\n\nO título e o acesso ao grupo exclusivo foram retirados.\n\n💡 Use /pix para assinar de novo quando quiser.');
+    await sleep(500);
+  }
+  if (!expiring.length && !expired.length) return;
+  const list = (title: string, people: Subscriber[]) => people.length ? `\n\n${title} (${people.length})\n${people.slice(0, 40).map((person) => `• ${mentionPerson(person)} · ${formatDate(person.expiresAt)}`).join('\n')}` : '';
+  await sendLog(bot.telegram, runtime, 'subscription',
+    `📅 <b>Rotina de Assinaturas</b>${list('⏰ <b>Avisados do vencimento</b>', expiring)}${list('❌ <b>Acesso retirado</b>', expired.filter((person) => !failed.includes(person)))}${list('⚠️ <b>Falha ao retirar</b>', failed)}`);
+}

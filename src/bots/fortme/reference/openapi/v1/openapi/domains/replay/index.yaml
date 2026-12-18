@@ -1,0 +1,125 @@
+paths:
+  /replay-files:
+    $ref: ./paths/replay-files.yaml#/~1replay-files
+  /replay-files/{sha256}:
+    $ref: ./paths/replay-files.yaml#/~1replay-files~1{sha256}
+  /replay-files/{sha256}/processing-attempts:
+    $ref: ./paths/replay-files.yaml#/~1replay-files~1{sha256}~1processing-attempts
+  /admin/replays/health:
+    $ref: ./paths/diagnostics.yaml#/~1admin~1replays~1health
+  /admin/replays/metrics:
+    $ref: ./paths/diagnostics.yaml#/~1admin~1replays~1metrics
+  /admin/replays/attempts:
+    $ref: ./paths/diagnostics.yaml#/~1admin~1replays~1attempts
+  /admin/replays/attempts/{id}:
+    $ref: ./paths/diagnostics.yaml#/~1admin~1replays~1attempts~1{id}
+  /admin/replays/attempts/{id}/containers:
+    $ref: ./paths/diagnostics.yaml#/~1admin~1replays~1attempts~1{id}~1containers
+  /matches:
+    $ref: ./paths/matches.yaml#/~1matches
+  /matches/{match_id}:
+    $ref: ./paths/matches.yaml#/~1matches~1{match_id}
+  /matches/{match_id}/stats:
+    $ref: ./paths/matches.yaml#/~1matches~1{match_id}~1stats
+  /matches/{match_id}/players:
+    $ref: ./paths/matches.yaml#/~1matches~1{match_id}~1players
+  /matches/{match_id}/players/{match_player_id}:
+    $ref: ./paths/matches.yaml#/~1matches~1{match_id}~1players~1{match_player_id}
+  /matches/{match_id}/teams:
+    $ref: ./paths/matches.yaml#/~1matches~1{match_id}~1teams
+  /players:
+    $ref: ./paths/players.yaml#/~1players
+  /players/{player_id}:
+    $ref: ./paths/players.yaml#/~1players~1{player_id}
+  /players/{player_id}/matches:
+    $ref: ./paths/players.yaml#/~1players~1{player_id}~1matches
+  /players/{player_id}/stats:
+    $ref: ./paths/players.yaml#/~1players~1{player_id}~1stats
+  /matches/{match_id}/players/{match_player_id}/stats:
+    $ref: ./paths/players.yaml#/~1matches~1{match_id}~1players~1{match_player_id}~1stats
+  /matches/{match_id}/event-eliminations:
+    $ref: ./paths/eliminations.yaml#/~1matches~1{match_id}~1event-eliminations
+  /matches/{match_id}/kill-feed:
+    $ref: ./paths/eliminations.yaml#/~1matches~1{match_id}~1kill-feed
+  /matches/{match_id}/map:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1map
+  /matches/{match_id}/map/poi-tags:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1map~1poi-tags
+  /matches/{match_id}/map/safe-zones:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1map~1safe-zones
+  /matches/{match_id}/game-state-observations:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1game-state-observations
+  /matches/{match_id}/players/{match_player_id}/movement:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1players~1{match_player_id}~1movement
+  /matches/{match_id}/vehicle-observations:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1vehicle-observations
+  /matches/{match_id}/weapons:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1weapons
+  /matches/{match_id}/equipped-items:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1equipped-items
+  /matches/{match_id}/container-interactions:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1container-interactions
+  /matches/{match_id}/dropped-items:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1dropped-items
+  /matches/{match_id}/treasure-events:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1treasure-events
+  /matches/{match_id}/prize-handler-grants:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1prize-handler-grants
+  /matches/{match_id}/processing-attempts:
+    $ref: ./paths/observations.yaml#/~1matches~1{match_id}~1processing-attempts
+
+schemas:
+  ReplayFile:
+    $ref: ./schemas/replayFile.yaml#/ReplayFile
+  ReplayProcessingAttempt:
+    $ref: ./schemas/replayProcessingAttempt.yaml#/ReplayProcessingAttempt
+  ReplayDiagnosticAttemptSummary:
+    $ref: ./schemas/diagnostics.yaml#/ReplayDiagnosticAttemptSummary
+  ReplayDiagnosticAttemptPage:
+    $ref: ./schemas/diagnostics.yaml#/ReplayDiagnosticAttemptPage
+  ReplayDiagnosticAttemptDetail:
+    $ref: ./schemas/diagnostics.yaml#/ReplayDiagnosticAttemptDetail
+  ReplayDiagnosticsHealth:
+    $ref: ./schemas/diagnostics.yaml#/ReplayDiagnosticsHealth
+  ReplayDiagnosticsMetrics:
+    $ref: ./schemas/diagnostics.yaml#/ReplayDiagnosticsMetrics
+  ReplayContainerDiagnostics:
+    $ref: ./schemas/diagnostics.yaml#/ReplayContainerDiagnostics
+  ReplayIngestionRequest:
+    $ref: ./schemas/ingestion.yaml#/ReplayIngestionRequest
+  ReplayAnalyzerVersionInput:
+    $ref: ./schemas/ingestion.yaml#/ReplayAnalyzerVersionInput
+  ReplayData:
+    $ref: ./schemas/snapshot.yaml#/ParserReplayData
+  Match:
+    $ref: ./schemas/match.yaml#/Match
+  MatchStats:
+    $ref: ./schemas/match.yaml#/MatchStats
+  Player:
+    $ref: ./schemas/matchPlayer.yaml#/Player
+  MatchPlayer:
+    $ref: ./schemas/matchPlayer.yaml#/MatchPlayer
+  PlayerMatchStats:
+    $ref: ./schemas/matchPlayer.yaml#/PlayerMatchStats
+  MatchTeam:
+    $ref: ./schemas/team.yaml#/MatchTeam
+  EventElimination:
+    $ref: ./schemas/elimination.yaml#/EventElimination
+  KillFeedEntry:
+    $ref: ./schemas/elimination.yaml#/KillFeedEntry
+  MapSnapshot:
+    $ref: ./schemas/map.yaml#/MapSnapshot
+  MovementSample:
+    $ref: ./schemas/observations.yaml#/MovementSample
+  WeaponObservation:
+    $ref: ./schemas/observations.yaml#/WeaponObservation
+  EquippedItemObservation:
+    $ref: ./schemas/observations.yaml#/EquippedItemObservation
+  ContainerInteraction:
+    $ref: ./schemas/observations.yaml#/ContainerInteraction
+  DroppedItemObservation:
+    $ref: ./schemas/observations.yaml#/DroppedItemObservation
+  TreasureEvent:
+    $ref: ./schemas/observations.yaml#/TreasureEvent
+  PrizeHandlerGrant:
+    $ref: ./schemas/observations.yaml#/PrizeHandlerGrant

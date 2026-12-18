@@ -1,51 +1,47 @@
+import multipart from '@fastify/multipart';
 import Fastify from 'fastify';
+import { registerFortmeDeliveryRoute } from './bots/fortme';
 import { config } from './config/env';
 import { BotRegistry } from './core/BotRegistry';
 import { dbPool } from './core/database';
-import { connectRedis, closeRedis, redisClient } from './core/redis';
-import { adminRoutes } from './core/adminRoutes';
-import { scheduler } from './core/ConcurrencyScheduler';
+import { registerInternalRoutes } from './core/internalRoutes';
+import { startAnnouncements } from './core/jobs/announcements';
+import { Schedule } from './core/jobs/schedule';
+import { closeRedis, connectRedis, redisClient } from './core/redis';
+
+// O Telegram aceita fotos de até 10 MB.
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 const fastify = Fastify({ logger: true });
 const botRegistry = new BotRegistry();
+let announcements: Schedule | undefined;
 
-// ---------------------------------------------------------
-// HEALTH CHECKS (Phase 11)
-// ---------------------------------------------------------
+// Liveness: o processo está rodando.
+fastify.get('/health/live', async () => ({ status: 'alive' }));
 
-// Liveness: Confirms the Node.js process is running.
-fastify.get('/health/live', async (_, reply) => {
-  return reply.status(200).send({ status: 'alive' });
-});
-
-// Readiness: Confirms the Gateway can accept useful work (DB & Redis connected).
+// Readiness: banco e Redis respondem.
 fastify.get('/health/ready', async (_, reply) => {
   try {
-    // Ping PostgreSQL
     await dbPool.query('SELECT 1');
-    // Ping Redis
     await redisClient.ping();
-    
-    return reply.status(200).send({ status: 'ready' });
+    return { status: 'ready' };
   } catch (error) {
     fastify.log.error(error, '[Health] Readiness check failed.');
     return reply.status(503).send({ status: 'unavailable' });
   }
 });
 
-// ---------------------------------------------------------
-// SERVER STARTUP
-// ---------------------------------------------------------
-
-const start = async () => {
+async function start(): Promise<void> {
   try {
     await connectRedis();
-    
     await dbPool.query('SELECT 1');
     console.log('📦 Conectado ao PostgreSQL com sucesso.');
 
-    await fastify.register(adminRoutes);
+    await fastify.register(multipart, { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } });
+    await registerInternalRoutes(fastify, botRegistry);
+    registerFortmeDeliveryRoute(fastify, botRegistry);
     await botRegistry.loadAndConfigureRoutes(fastify);
+    announcements = startAnnouncements(botRegistry);
 
     await fastify.listen({ port: config.PORT, host: '0.0.0.0' });
     console.log(`🚀 Gateway rodando na porta ${config.PORT}`);
@@ -53,43 +49,29 @@ const start = async () => {
     fastify.log.error(err);
     process.exit(1);
   }
-};
+}
 
-start();
+let stopping = false;
 
-// ---------------------------------------------------------
-// GRACEFUL SHUTDOWN (Phase 10)
-// ---------------------------------------------------------
-
-const shutdown = async (signal: string) => {
-  console.log(`\n[Shutdown] Received ${signal}. Starting graceful shutdown sequence...`);
-
+async function shutdown(signal: string): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  console.log(`\n[Shutdown] ${signal} recebido. Encerrando...`);
   try {
-    // 1. Stop accepting new HTTP requests
+    // Para de receber updates e rotinas, espera o que está em andamento e só então fecha as conexões.
     await fastify.close();
-    console.log('[Shutdown] Fastify stopped accepting new requests.');
-
-    // 2. Allow safe in-flight work to complete (Drain bounded scheduler)
-    // Here we wait a few seconds to let active bot tasks finish.
-    // In a fully advanced scenario, you'd check scheduler metrics until activeCount === 0.
-    console.log('[Shutdown] Waiting for in-flight tasks to drain...');
-    await new Promise(resolve => setTimeout(resolve, 3000));
-
-    // 3. Close Redis connection
+    await Promise.all([botRegistry.stop(), announcements?.stop()]);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     await closeRedis();
-    
-    // 4. Close PostgreSQL pool
     await dbPool.end();
-    console.log('[Shutdown] PostgreSQL pool closed.');
-
-    // 5. Exit cleanly
-    console.log('[Shutdown] Cleanup complete. Exiting process.');
+    console.log('[Shutdown] Encerrado.');
     process.exit(0);
   } catch (error) {
-    console.error('[Shutdown] Error during shutdown cleanup:', error);
+    console.error('[Shutdown] Erro ao encerrar:', error);
     process.exit(1);
   }
-};
+}
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
+void start();
