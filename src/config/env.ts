@@ -30,6 +30,14 @@ export const config = {
   LOGGER_BOT_TOKEN: process.env.LOGGER_BOT_TOKEN || '',
 };
 
-if (config.NODE_ENV === 'production' && config.GATEWAY_SECRET === DEV_SECRET) {
-  throw new Error('Defina GATEWAY_SECRET antes de subir o gateway em produção.');
+if (config.NODE_ENV === 'production') {
+  if (config.GATEWAY_SECRET === DEV_SECRET) {
+    throw new Error('Defina GATEWAY_SECRET antes de subir o gateway em produção.');
+  }
+  if (!config.FNBR_API_TOKEN) {
+    throw new Error('Defina FNBR_API_TOKEN antes de subir o gateway em produção.');
+  }
+  if (!config.TELEGRAM_WEBHOOK_SECRET) {
+    console.error('[Segurança] TELEGRAM_WEBHOOK_SECRET não está definido em produção. Defina o segredo e execute npm run webhooks:set.');
+  }
 }

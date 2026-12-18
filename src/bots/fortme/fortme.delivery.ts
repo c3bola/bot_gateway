@@ -29,6 +29,35 @@ interface Delivered { fileId?: string; messageId: number }
 const SENDING_TTL = 120;
 const DELIVERED_TTL = 86_400;
 const FAILURE_TEXT = '❌ Não foi possível gerar a imagem. Tente novamente em instantes.';
+const localDeliveries = new Map<string, { state: 'sending' | Delivered; expiresAt: number }>();
+
+async function reserveDelivery(key: string): Promise<'reserved' | 'sending' | Delivered> {
+  try {
+    const reserved = await redisClient.set(key, 'sending', { NX: true, EX: SENDING_TTL });
+    if (reserved !== null) return 'reserved';
+    const state = await redisClient.get(key);
+    if (!state || state === 'sending') return 'sending';
+    return JSON.parse(state) as Delivered;
+  } catch (error) {
+    console.warn(`[FortMe Delivery] Redis indisponível ao reservar ${key}; usando fallback em memória.`, error instanceof Error ? error.message : error);
+    const now = Date.now();
+    const existing = localDeliveries.get(key);
+    if (existing && existing.expiresAt > now) return existing.state;
+    if (localDeliveries.size >= 2000) localDeliveries.delete(localDeliveries.keys().next().value!);
+    localDeliveries.set(key, { state: 'sending', expiresAt: now + SENDING_TTL * 1000 });
+    return 'reserved';
+  }
+}
+
+async function releaseDelivery(key: string): Promise<void> {
+  localDeliveries.delete(key);
+  await redisClient.del(key).catch(() => undefined);
+}
+
+async function markDelivered(key: string, delivered: Delivered): Promise<void> {
+  localDeliveries.set(key, { state: delivered, expiresAt: Date.now() + DELIVERED_TTL * 1000 });
+  await redisClient.set(key, JSON.stringify(delivered), { EX: DELIVERED_TTL }).catch(() => undefined);
+}
 
 export function registerFortmeDeliveryRoute(fastify: FastifyInstance, bots: BotRegistry): void {
   fastify.post('/internal/fortme/delivery', { onRequest: requireGatewaySecret }, async (request, reply) => {
@@ -46,22 +75,22 @@ export function registerFortmeDeliveryRoute(fastify: FastifyInstance, bots: BotR
     }
 
     const key = `fnbr:fortme-delivery:${delivery.jobId}`;
-    const reserved = await redisClient.set(key, 'sending', { NX: true, EX: SENDING_TTL });
+    const reservation = await reserveDelivery(key);
     let delivered: Delivered;
-    if (reserved === null) {
-      const state = await redisClient.get(key);
-      if (!state || state === 'sending') return reply.status(409).send({ message: 'Esta entrega já está em andamento.' });
+    if (reservation === 'sending') {
+      return reply.status(409).send({ message: 'Esta entrega já está em andamento.' });
+    } else if (reservation !== 'reserved') {
       // A imagem já chegou ao chat; falta apenas a API confirmar.
-      delivered = JSON.parse(state) as Delivered;
+      delivered = reservation;
     } else {
       try {
         delivered = await deliver(telegram, delivery, file!);
       } catch (error) {
-        await redisClient.del(key);
+        await releaseDelivery(key);
         request.log.error(error, 'Falha na entrega FortMe');
         return reply.status(isPermanent(error) ? 422 : 502).send({ message: error instanceof TelegramError ? error.description : 'Falha ao enviar a imagem ao Telegram.' });
       }
-      await redisClient.set(key, JSON.stringify(delivered), { EX: DELIVERED_TTL });
+      await markDelivered(key, delivered);
       if (pending) await remove(telegram, pending);
     }
 

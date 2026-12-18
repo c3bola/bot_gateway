@@ -57,6 +57,11 @@ async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   console.log(`\n[Shutdown] ${signal} recebido. Encerrando...`);
+  const forceExit = setTimeout(() => {
+    console.error('[Shutdown] Tempo limite atingido; encerrando forçadamente.');
+    process.exit(1);
+  }, 10_000);
+  forceExit.unref();
   try {
     // Para de receber updates e rotinas, espera o que está em andamento e só então fecha as conexões.
     await fastify.close();
@@ -64,14 +69,23 @@ async function shutdown(signal: string): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 3000));
     await closeRedis();
     await dbPool.end();
+    clearTimeout(forceExit);
     console.log('[Shutdown] Encerrado.');
     process.exit(0);
   } catch (error) {
+    clearTimeout(forceExit);
     console.error('[Shutdown] Erro ao encerrar:', error);
     process.exit(1);
   }
 }
 
+process.on('unhandledRejection', (reason) => {
+  console.error('[Gateway] Promise rejeitada sem tratamento:', reason);
+});
+process.on('uncaughtException', (error) => {
+  console.error('[Gateway] Exceção não capturada:', error);
+  void shutdown('uncaughtException');
+});
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 void start();

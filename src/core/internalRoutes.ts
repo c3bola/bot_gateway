@@ -1,13 +1,23 @@
 import { isDeepStrictEqual } from 'util';
 import { FastifyInstance, FastifyReply } from 'fastify';
 import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.actions';
-import { applyGeneralPermissions } from '../bots/guardaoi/nightmode';
+import { applyCurrentPermissions, setGroupStateFromPanel } from '../bots/guardaoi/nightmode';
+import { closeTicketFromPanel, replyTicketFromPanel } from '../bots/guardaoi/support';
 import { announceResult, notifySubscribers, publishGiveaway } from '../bots/sorteio/giveaway.messages';
-import { revokeSubscription } from '../bots/sorteio/club.access';
+import { grantClubAccess, revokeSubscription, syncAllSubscriptions } from '../bots/sorteio/club.access';
 import { runInBackground } from '../bots/sorteio/background';
-import { Giveaway } from './api/types';
-import { BotRegistry, RunningBot } from './BotRegistry';
+import { CacheScope } from './api/runtime';
+import { Giveaway, Subscriber, Ticket } from './api/types';
+import { BotRegistry, BotRuntimeStatus, RunningBot } from './BotRegistry';
 import { requireGatewaySecret } from './internalAuth';
+
+interface InvalidateBody {
+  botId?: string;
+  chatId?: string | number;
+  scopes?: CacheScope[];
+  syncPermissions?: boolean;
+  botStatus?: BotRuntimeStatus;
+}
 
 /** Operações no Telegram pedidas pela API (painel administrativo). Erros voltam como `{ message }`, que o painel mostra. */
 export async function registerInternalRoutes(fastify: FastifyInstance, bots: BotRegistry): Promise<void> {
@@ -15,17 +25,31 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.addHook('onRequest', requireGatewaySecret);
     const unavailable = (reply: FastifyReply, name: string) => reply.status(503).send({ message: `O bot ${name} não está ativo no gateway.` });
 
-    routes.post<{ Body: { botId?: string; chatId?: string } }>('/api/cache/invalidate', async (request, reply) => {
-      const bot = bots.get(request.body?.botId ?? '');
-      if (!bot) return reply.status(404).send({ message: 'Bot não encontrado.' });
-      const { runtime, telegraf } = bot;
-      const chatId = Number(request.body.chatId);
-      const before = await runtime.community(chatId);
-      await runtime.forgetCommunities();
-      const after = await runtime.community(chatId);
-      // Permissões alteradas no painel valem na hora, sem esperar o próximo /open.
-      if (bot.kind === 'guardaoi' && before && after && !isDeepStrictEqual(before.config.permissions.general, after.config.permissions.general)) {
-        await applyGeneralPermissions(telegraf.telegram, after).catch((error) => request.log.warn(error, 'Permissões do grupo não aplicadas'));
+    routes.post<{ Body: InvalidateBody }>('/api/cache/invalidate', async (request, reply) => {
+      const body = request.body ?? {};
+      const scopes: CacheScope[] = body.scopes?.length ? body.scopes : ['communities'];
+      const targets = body.botId ? [bots.get(body.botId)].filter((item): item is RunningBot => Boolean(item)) : bots.all();
+      if (body.botId && !targets.length) {
+        if (body.botStatus === 'offline') return { ok: true };
+        return reply.status(404).send({ message: 'Bot não encontrado.' });
+      }
+      const chatId = body.chatId !== undefined && body.chatId !== null && body.chatId !== '' ? Number(body.chatId) : NaN;
+
+      for (const bot of targets) {
+        const { runtime, telegraf } = bot;
+        if (body.botStatus) bots.setStatus(bot.id, body.botStatus);
+        const wantsCommunities = scopes.includes('communities');
+        const before = bot.kind === 'guardaoi' && wantsCommunities && Number.isFinite(chatId)
+          ? await runtime.community(chatId).catch(() => undefined) : undefined;
+        await runtime.forget(...scopes);
+        if (bot.kind === 'guardaoi' && wantsCommunities && Number.isFinite(chatId)) {
+          const after = await runtime.community(chatId).catch(() => undefined);
+          // Sempre sincroniza permissões quando o painel salvou config/ativou moderação (evita falha em cache frio).
+          const changed = !before || !isDeepStrictEqual(before.config.permissions, after?.config.permissions);
+          if (after && (body.syncPermissions || changed)) {
+            await applyCurrentPermissions(telegraf.telegram, after).catch((error) => request.log.warn(error, 'Permissões do grupo não aplicadas'));
+          }
+        }
       }
       return { ok: true };
     });
@@ -33,6 +57,27 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.post<{ Params: { botId: string }; Body: ModerationOrder }>('/internal/bots/:botId/moderate', async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot?.kind === 'guardaoi' ? applyModeration(bot.telegraf.telegram, bot.runtime, request.body) : unavailable(reply, request.params.botId);
+    });
+
+    routes.post<{ Params: { botId: string }; Body: { chatId: number; action: 'open' | 'close'; topicId?: number | null } }>('/internal/bots/:botId/group-state', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      if (bot?.kind !== 'guardaoi') return unavailable(reply, request.params.botId);
+      await setGroupStateFromPanel(bot.telegraf.telegram, bot.runtime, request.body.chatId, request.body.action, request.body.topicId ?? null);
+      return { ok: true };
+    });
+
+    routes.post<{ Body: { ticket: Ticket } }>('/internal/tickets/close', async (request, reply) => {
+      const bot = bots.ofKind('guardaoi')[0];
+      if (!bot) return unavailable(reply, 'de moderação');
+      await closeTicketFromPanel(bot.telegraf.telegram, bot.runtime, request.body.ticket);
+      return { ok: true };
+    });
+
+    routes.post<{ Body: { ticket: Ticket; text: string; author: string } }>('/internal/tickets/reply', async (request, reply) => {
+      const bot = bots.ofKind('guardaoi')[0];
+      if (!bot) return unavailable(reply, 'de moderação');
+      await replyTicketFromPanel(bot.telegraf.telegram, request.body.ticket, request.body.text, request.body.author);
+      return { ok: true };
     });
 
     const withRaffleBot = (path: string, run: (bot: RunningBot, body: any) => Promise<unknown>) => routes.post(path, async (request, reply) => {
@@ -52,5 +97,10 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       await revokeSubscription(bot.telegraf.telegram, bot.runtime, subscriptionId, telegramUserId);
       return { ok: true };
     });
+    withRaffleBot('/internal/subscriptions/apply', async (bot, { telegramUserId, customTag }: { telegramUserId: number; customTag?: string | null }) => {
+      await grantClubAccess(bot.telegraf.telegram, bot.runtime, { telegramId: telegramUserId, customTag: customTag ?? null } as Subscriber);
+      return { ok: true };
+    });
+    withRaffleBot('/internal/subscriptions/sync', async (bot) => syncAllSubscriptions(bot.telegraf.telegram, bot.runtime));
   });
 }

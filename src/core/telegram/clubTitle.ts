@@ -1,4 +1,4 @@
-import { Telegram } from 'telegraf';
+import { Telegram, TelegramError } from 'telegraf';
 import type { ChatMember, ChatMemberAdministrator } from 'telegraf/types';
 import { Community } from '../api/types';
 import { esc } from './html';
@@ -8,6 +8,17 @@ export const CLUB_TITLE = 'clubinho';
 export const MAX_TITLE = 16;
 
 const STAFF_RIGHTS = ['can_delete_messages', 'can_restrict_members', 'can_promote_members', 'can_change_info', 'can_pin_messages'] as const;
+const ABSENT_MEMBER = /user not found|member not found|participant_id_invalid|user_not_participant/i;
+
+/** Consulta o membro no grupo. Devolve `null` só quando o Telegram confirma ausência; erros transitórios são relançados. */
+async function fetchMember(telegram: Telegram, chatId: number, userId: number): Promise<ChatMember | null> {
+  try {
+    return await withRetry(() => telegram.getChatMember(chatId, userId));
+  } catch (error) {
+    if (error instanceof TelegramError && error.code === 400 && ABSENT_MEMBER.test(error.description)) return null;
+    throw error;
+  }
+}
 
 /** Assinantes são "administradores" só para ter título. Quem tem poder de moderação nunca é rebaixado por aqui. */
 export const isClubAdmin = (member: ChatMember): member is ChatMemberAdministrator =>
@@ -27,7 +38,13 @@ export const titleSummary = ({ updated, failed }: TitleResult): string =>
 export async function applyTitle(telegram: Telegram, groups: Community[], userId: number, title: string, keepStaff = false): Promise<TitleResult> {
   const result: TitleResult = { updated: [], failed: [] };
   for (const group of groups) {
-    const member = await telegram.getChatMember(group.chatId, userId).catch(() => null);
+    let member: ChatMember | null;
+    try {
+      member = await fetchMember(telegram, group.chatId, userId);
+    } catch {
+      result.failed.push(group.name);
+      continue;
+    }
     if (!member || ['left', 'kicked', 'creator'].includes(member.status)) continue;
     if (member.status === 'administrator' && (keepStaff && !isClubAdmin(member) || member.custom_title === title)) continue;
     try {
@@ -46,7 +63,13 @@ export async function applyTitle(telegram: Telegram, groups: Community[], userId
 export async function removeClubAccess(telegram: Telegram, groups: Community[], userId: number): Promise<TitleResult> {
   const result: TitleResult = { updated: [], failed: [] };
   for (const group of groups) {
-    const member = await telegram.getChatMember(group.chatId, userId).catch(() => null);
+    let member: ChatMember | null;
+    try {
+      member = await fetchMember(telegram, group.chatId, userId);
+    } catch {
+      result.failed.push(group.name);
+      continue;
+    }
     if (!member || ['left', 'kicked', 'creator'].includes(member.status)) continue;
     const isTitled = isClubAdmin(member);
     if ((member.status === 'administrator' && !isTitled) || (!isTitled && !group.isVip)) continue;

@@ -2,11 +2,11 @@ import { Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { ActionType, TelegramUser } from '../../core/api/types';
 import { CommandCall, CommandHandler, registerAction } from '../../core/telegram/commands';
-import { esc, formatDateTime, fullName, mention, mentionPerson, mentionUser, messageLink } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mention, mentionUser, messageLink } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, deleteQuietly, editHtml, keyboard, repliedMessage, replyHtml, requirePrivate, sendExtra, threadOf, toUser } from '../../core/telegram/message';
+import { button, deleteQuietly, editHtml, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
-import { actionLogText, detailsLink, fillTemplate, lift, LogDetails, punish, undoBanKeyboard } from './moderation.actions';
+import { detailsLink, fillTemplate, lift, LogDetails, punish } from './moderation.actions';
 import { isChatAdmin, memberStatus } from './permissions';
 
 const DEFAULT_REASON = 'Violação das regras do grupo';
@@ -38,7 +38,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
       return replyHtml(ctx, '❌ Não é possível punir administradores do grupo.');
     }
     const { hours, reason } = type === 'warn' ? { hours: undefined, reason: target.rest } : parseDuration(target.rest);
-    const original = call.message.reply_to_message;
+    const original = repliedMessage(call.message);
     const details: LogDetails = {
       userId: user.id, name: fullName(user), username: user.username, by: ctx.from!.username ? `@${ctx.from!.username}` : fullName(toUser(ctx.from!)),
       originalText: original?.text ?? original?.caption };
@@ -80,49 +80,6 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     warn: apply('warn', 'advertir'),
     unban: revoke('ban', '⚠️ Responda à mensagem do usuário ou informe o ID: <code>/unban 123456789</code>', 'Usuário desbanido com sucesso!'),
     unmute: revoke('mute', '⚠️ Por favor, responda à mensagem do usuário que deseja reativar.', 'Usuário reativado com sucesso!'),
-
-    editban: async (ctx, { args }) => {
-      if (!await requirePrivate(ctx)) return;
-      const match = /^(\d+)\s+([\s\S]+)$/.exec(args);
-      if (!match) {
-        return replyHtml(ctx, '❌ <b>Uso incorreto!</b>\n\n<b>Formato:</b> /editban [log_id] [novo motivo]\n\n<b>Exemplo:</b>\n<code>/editban 12345 Spam de links maliciosos</code>\n\n<i>O Log ID aparece no fim da mensagem publicada no tópico de ban.</i>');
-      }
-      const logId = Number(match[1]);
-      const found = await runtime.actionByLog(logId);
-      if (!found) return replyHtml(ctx, '❌ <b>Nenhum ban encontrado com este Log ID.</b>\n\nConfira o número no fim da mensagem do tópico de ban.');
-      const { action, user } = found;
-      const updated = await runtime.updateAction(action.id, { reason: match[2].trim().slice(0, 500) });
-      const channel = await runtime.channel('log:ban', 'log');
-      const group = (await runtime.communities()).find((item) => item.id === updated.groupId);
-      const details: LogDetails = {
-        userId: user.telegramId!, name: user.name, username: user.username, by: updated.moderator ?? 'Sistema', note: `\n<i>✏️ Editado por ${esc(ctx.from!.username ?? ctx.from!.first_name)}</i>` };
-      const edited = channel && await ctx.telegram.editMessageText(channel.chatId, logId, undefined, actionLogText(updated, details, logId), {
-        parse_mode: 'HTML', reply_markup: updated.status === 'active' ? undoBanKeyboard(user.telegramId!, group?.chatId ?? 0) : undefined }).then(() => true, () => false);
-      await replyHtml(ctx, `✅ <b>Motivo do ban atualizado!</b>\n\n<b>👤 Usuário:</b> ${mentionPerson(user)}\n<b>📋 Grupo:</b> ${esc(updated.groupName ?? 'Todos')}\n\n<b>📝 Motivo anterior:</b>\n${esc(action.reason)}\n\n<b>📝 Novo motivo:</b>\n${esc(updated.reason)}`
-        + (edited ? '' : '\n\n⚠️ A mensagem original do log não pôde ser editada.'));
-    },
-
-    blacklist: async (ctx, { args, message }) => {
-      const replied = message.reply_to_message;
-      if (!args && !replied) {
-        const entries = await runtime.blacklist();
-        const list = entries.slice(0, 80).map((entry) => `• <code>${esc(entry.pattern)}</code>${entry.reason ? ` - ${esc(entry.reason)}` : ''}`).join('\n');
-        return replyHtml(ctx, `🚫 <b>Lista negra</b> (${entries.length})\n\n${list || '<i>Vazia.</i>'}\n\n<b>Incluir:</b> <code>/blacklist [link] [motivo]</code>, ou responda a uma mensagem com o link.\n<b>Remover:</b> <code>/rmblacklist [link]</code>`);
-      }
-      const fromReply = extractLinks(replied?.text ?? replied?.caption ?? '');
-      const [first, ...words] = args.split(/\s+/);
-      const patterns = fromReply.length ? fromReply : first ? [first] : [];
-      const reason = (fromReply.length ? args : words.join(' ')) || 'Link proibido';
-      if (!patterns.length) return replyHtml(ctx, '❌ Não encontrei nenhum link nessa mensagem.');
-      for (const pattern of patterns) await runtime.block(pattern, ctx.from!.id, reason);
-      await replyHtml(ctx, `✅ Incluído na lista negra:\n${patterns.map((pattern) => `• <code>${esc(pattern)}</code>`).join('\n')}\n<b>Motivo:</b> ${esc(reason)}`);
-    },
-
-    rmblacklist: async (ctx, { args }) => {
-      if (!args) return replyHtml(ctx, '❌ Use: <code>/rmblacklist [link]</code>');
-      await runtime.unblock(args);
-      await replyHtml(ctx, `✅ <code>${esc(args)}</code> saiu da lista negra.`);
-    },
   };
 }
 

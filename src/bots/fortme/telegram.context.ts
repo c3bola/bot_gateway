@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { Context } from 'telegraf';
-import { IncomingMessage, mediaOf, messageOf } from '../../core/telegram/message';
+import { IncomingMessage, mediaOf, messageOf, repliedMessage } from '../../core/telegram/message';
 import { FortmeRequestContext } from './api.types';
 
 const FORWARDED_MEDIA = ['photo', 'video', 'animation'] as const;
@@ -10,7 +10,7 @@ export function buildContext(ctx: Context, botId: string, input: { args?: string
   const { chat, from } = ctx;
   if (!chat || !from) return null;
   const message = messageOf(ctx) ?? (ctx.callbackQuery?.message as IncomingMessage | undefined);
-  const replied = message?.reply_to_message;
+  const replied = message ? repliedMessage(message) : undefined;
   const media = mediaOf(replied);
   const mediaType = FORWARDED_MEDIA.find((type) => type === media?.type);
   return {

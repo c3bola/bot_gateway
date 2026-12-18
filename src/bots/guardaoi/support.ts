@@ -3,8 +3,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { Community, TelegramUser, Ticket } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { esc, formatDateTime, fullName, mentionPerson, mentionUser } from '../../core/telegram/html';
-import { button, editHtml, IncomingMessage, keyboard, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, threadOf, toChat, toUser } from '../../core/telegram/message';
-import { logConfig } from './groups';
+import { button, editHtml, IncomingMessage, keyboard, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, toUser } from '../../core/telegram/message';
 import { release } from './permissions';
 
 const TYPES: Record<string, string> = {
@@ -40,15 +39,34 @@ async function inviteUser(ctx: Context, runtime: BotRuntime, ticket: Ticket): Pr
 
 async function close(ctx: Context, runtime: BotRuntime, ticket: Ticket): Promise<void> {
   await runtime.updateTicket(ticket.id, { status: 'closed' });
+  await closeTicketFromPanel(ctx.telegram, runtime, ticket);
+}
+
+/** Encerra os reflexos no Telegram quando um ticket é fechado pelo painel ou pelo bot. */
+export async function closeTicketFromPanel(telegram: Telegram, runtime: BotRuntime, ticket: Ticket): Promise<void> {
   const { telegramId } = ticket.user;
   if (!telegramId) return;
   if (ticket.serviceChatId && !await runtime.role(telegramId)) {
-    // Remove do grupo da equipe sem deixar a pessoa banida.
-    await ctx.telegram.banChatMember(ticket.serviceChatId, telegramId)
-      .then(() => ctx.telegram.unbanChatMember(ticket.serviceChatId!, telegramId)).catch(() => undefined);
-    if (ticket.inviteLink) await ctx.telegram.revokeChatInviteLink(ticket.serviceChatId, ticket.inviteLink).catch(() => undefined);
+    await telegram.banChatMember(ticket.serviceChatId, telegramId)
+      .then(() => telegram.unbanChatMember(ticket.serviceChatId!, telegramId)).catch(() => undefined);
+    if (ticket.inviteLink) await telegram.revokeChatInviteLink(ticket.serviceChatId, ticket.inviteLink).catch(() => undefined);
   }
-  await sendPrivate(ctx.telegram, telegramId, `🔒 <b>Atendimento encerrado</b>\n\nO ticket <b>${tag(ticket)}</b> foi encerrado pela equipe. Se precisar, use /atendimento novamente.`);
+  await sendPrivate(telegram, telegramId, `🔒 <b>Atendimento encerrado</b>\n\nO ticket <b>${tag(ticket)}</b> foi encerrado pela equipe. Se precisar, use /atendimento novamente.`);
+}
+
+/** Entrega no Telegram uma resposta enviada pela equipe pelo painel. */
+export async function replyTicketFromPanel(telegram: Telegram, ticket: Ticket, text: string, author: string): Promise<void> {
+  const { telegramId } = ticket.user;
+  if (telegramId) {
+    await sendPrivate(telegram, telegramId, `💬 <b>Resposta da equipe</b> (${tag(ticket)} · ${esc(author)})\n\n${esc(text)}`);
+  }
+  if (ticket.serviceChatId) {
+    await telegram.sendMessage(
+      ticket.serviceChatId,
+      `💬 <b>${esc(author)}</b> respondeu ${tag(ticket)} pelo painel:\n\n${esc(text)}`,
+      sendExtra({ threadId: ticket.serviceThreadId ?? undefined, replyTo: ticket.serviceMessageId ?? undefined }),
+    ).catch(() => undefined);
+  }
 }
 
 async function findTicket(runtime: BotRuntime, args: string, replied?: IncomingMessage): Promise<Ticket | null> {
@@ -75,25 +93,6 @@ export function supportCommands(runtime: BotRuntime): Record<string, CommandHand
       if (!ticket) return replyHtml(ctx, '❌ Nenhum ticket aberto encontrado. Use: <code>/fecharticket #A1B2C3D4</code>');
       await close(ctx, runtime, ticket);
       await replyHtml(ctx, `✅ Ticket ${tag(ticket)} fechado com sucesso!`);
-    },
-    rgatendimento: async (ctx, { args, message }) => {
-      const type = args.toLowerCase();
-      if (!type) {
-        const channels = await runtime.channels();
-        const lines = Object.entries(TYPES).map(([key, text]) => {
-          const channel = channels.find((item) => item.purpose === `ticket:${key}`);
-          return `• <code>/rgatendimento ${key}</code> - ${text} (${channel ? channel.threadId ?? 'sem tópico' : 'não configurado'})`;
-        });
-        return replyHtml(ctx, `📋 <b>Tipos de atendimento disponíveis:</b>\n\n${lines.join('\n')}\n\n💡 <i>Use o comando dentro do tópico desejado. Com</i> <code>todos</code><i>, o mesmo tópico recebe todos os tipos.</i>`);
-      }
-      if (ctx.chat!.type === 'private') return replyHtml(ctx, '❌ Este comando só pode ser usado no grupo de atendimento.');
-      const types = type === 'todos' ? Object.keys(TYPES) : type in TYPES ? [type] : [];
-      if (!types.length) return replyHtml(ctx, `❌ Tipo "${esc(args)}" não é válido.\nUse /rgatendimento sem parâmetros para ver os tipos disponíveis.`);
-      await runtime.registerCommunity(toChat(ctx.chat!)!);
-      for (const item of types) await runtime.saveChannel(`ticket:${item}`, ctx.chat!.id, threadOf(message));
-      const names = types.map((item) => TYPES[item]).join(', ');
-      await logConfig(ctx, runtime, 'Atendimento', `Tópico de atendimento configurado: ${names}`);
-      await replyHtml(ctx, `✅ <b>Tópico de atendimento configurado!</b>\n\n📌 <b>Tipo:</b> ${names}\n\nOs próximos tickets serão enviados para cá.`);
     },
   };
 }

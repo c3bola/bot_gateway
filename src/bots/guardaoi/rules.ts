@@ -111,6 +111,10 @@ export function registerRulesButton(bot: Telegraf, runtime: BotRuntime): void {
     const user = toUser(ctx.from);
     if (Number(ctx.match[1]) !== user.id) return ctx.answerCbQuery('⚠️ Este botão não é para você!', { show_alert: true });
     try {
+      const context = await runtime.context(user);
+      if (context.userStatus !== 'active') {
+        return await ctx.answerCbQuery('⚠️ Sua conta não está ativa na comunidade.', { show_alert: true });
+      }
       const channel = await rulesChannel(ctx.telegram, runtime);
       if (!channel) return await ctx.answerCbQuery('⚠️ O canal de regras não está configurado.', { show_alert: true });
       await forget(membershipKey(channel.chatId, user.id));

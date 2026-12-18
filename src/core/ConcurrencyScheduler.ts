@@ -44,6 +44,10 @@ class BotExecutionQueue {
     }
   }
 
+  public hasCapacity(): boolean {
+    return this.waitingQueue.length < this.maxQueueSize;
+  }
+
   public getMetrics() {
     return { active: this.activeCount, waiting: this.waitingQueue.length };
   }
@@ -68,6 +72,10 @@ export class ConcurrencyScheduler {
       this.queues.set(botId, new BotExecutionQueue(10, 100));
     }
     return this.queues.get(botId)!;
+  }
+
+  public hasCapacity(botId: string): boolean {
+    return this.getQueue(botId).hasCapacity();
   }
 
   public schedule(botId: string, task: Task): boolean {

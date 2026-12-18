@@ -8,7 +8,7 @@ import { formatDate, mentionPerson, saoPauloNow } from '../../core/telegram/html
 import { sendLog } from '../../core/telegram/logs';
 import { replyHtml, sendPrivate, sleep } from '../../core/telegram/message';
 import { revokeSubscription } from './club.access';
-import { clubCommands, registerClubButtons } from './club.commands';
+import { clubCommands } from './club.commands';
 import { generalCommands } from './general.commands';
 import { giveawayCommands, registerGiveawayButtons } from './giveaway.commands';
 
@@ -20,7 +20,6 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
     onAdminOnly: (ctx) => replyHtml(ctx, '❌ Apenas administradores podem usar este comando!'),
   });
   registerGiveawayButtons(bot, runtime);
-  registerClubButtons(bot, runtime);
 
   return [every(300, `assinaturas de ${runtime.botId}`, async () => {
     const { date, time } = saoPauloNow();

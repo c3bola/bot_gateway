@@ -7,7 +7,6 @@ import { registerCommands } from '../../core/telegram/commands';
 import { esc, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { deleteQuietly, IncomingMessage, messageOf, replyHtml, toUser } from '../../core/telegram/message';
-import { configCommands, registerConfigMenu, saveEditedMessage } from './config.menu';
 import { answerExtra, extraCommands } from './extras';
 import { filterMessage, handlePartnerPost, scheduleMediaRemoval } from './filters';
 import { groupCommands } from './groups.commands';
@@ -26,9 +25,9 @@ const TELEGRAM_SERVICE_ID = 777000;
 export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerCommands(bot, runtime, {
     ...moderationCommands(runtime), ...nightModeCommands(runtime), ...supportCommands(runtime), ...partnerCommands(runtime),
-    ...extraCommands(runtime), ...rulesCommands(runtime), ...groupCommands(runtime), ...configCommands(),
+    ...extraCommands(runtime), ...rulesCommands(runtime), ...groupCommands(runtime),
   }, {
-    allowedWhileDisabled: ['registergroup', 'myid', 'logoi', 'rgatendimento'],
+    allowedWhileDisabled: ['myid'],
     onAdminOnly: async (ctx, call) => {
       await replyHtml(ctx, '🚫 <b>ACESSO NEGADO, JOGADOR!</b>\n\nEste comando é exclusivo dos administradores.');
       await sendLog(ctx.telegram, runtime, 'erro',
@@ -39,7 +38,6 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerRulesButton(bot, runtime);
   registerSupportButtons(bot, runtime);
   registerWelcomeButtons(bot, runtime);
-  registerConfigMenu(bot, runtime);
 
   bot.on('chat_member', async (ctx) => {
     const { chat, old_chat_member: before, new_chat_member: after } = ctx.chatMember;
@@ -81,7 +79,7 @@ async function joinOnce(ctx: Context, runtime: BotRuntime, group: Community, use
 }
 
 async function handlePrivate(ctx: Context, runtime: BotRuntime, message: IncomingMessage): Promise<void> {
-  if (message.text?.startsWith('/') || await saveEditedMessage(ctx, runtime, message)) return;
+  if (message.text?.startsWith('/')) return;
   await relayFromUser(ctx, runtime, message);
 }
 
