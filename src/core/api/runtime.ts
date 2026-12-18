@@ -16,6 +16,9 @@ const orNull = <T>(request: Promise<T>): Promise<T | null> => request.catch((err
   throw error;
 });
 
+export type CacheScope = 'communities' | 'admins' | 'channels' | 'commands' | 'blacklist' | 'extras';
+const ALL_SCOPES: CacheScope[] = ['communities', 'admins', 'channels', 'commands', 'blacklist', 'extras'];
+
 /** Operações da API feitas em nome de um bot. Regras e dados ficam lá; aqui há apenas cache de leitura. */
 export class BotRuntime {
   constructor(readonly botId: string) {}
@@ -50,6 +53,11 @@ export class BotRuntime {
 
   forgetCommunities(): Promise<void> {
     return forget(this.key('communities'));
+  }
+
+  async forget(...scopes: CacheScope[]): Promise<void> {
+    const targets = scopes.length ? scopes : ALL_SCOPES;
+    await Promise.all(targets.map((scope) => forget(this.key(scope))));
   }
 
   admins(): Promise<BotAdmin[]> {
@@ -132,7 +140,7 @@ export class BotRuntime {
     return this.call('POST', '/cleanup', { chatId, messageId, delaySeconds, kind, userId });
   }
 
-  dueDeletions(): Promise<{ chatId: number; messageId: number }[]> {
+  dueDeletions(): Promise<{ chatId: number; messageId: number; kind?: 'gif' | 'notice' }[]> {
     return this.call('POST', '/cleanup/due');
   }
 

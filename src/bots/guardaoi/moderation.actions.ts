@@ -10,13 +10,16 @@ import { release, restrict, SILENCED } from './permissions';
 
 /** Corpo de `/internal/bots/:botId/moderate`, pedido pelo painel. */
 export interface ModerationOrder {
-  operation: 'apply' | 'revoke';
-  telegramUserId: number;
-  chatIds: number[];
+  operation: 'apply' | 'revoke' | 'edit_reason';
+  telegramUserId?: number;
+  chatIds?: number[];
   action: ActionRecord;
   warnCount?: number;
   warnLimit?: number;
   escalation?: ActionRecord | null;
+  user?: { telegramId: number | null; name: string; username: string | null } | null;
+  logChatId?: number;
+  logMessageId?: number;
 }
 
 const WEEK = 7 * 86_400;
@@ -72,7 +75,7 @@ export function actionLogText(action: ActionRecord, details: LogDetails, logId?:
   ];
   if (details.note) lines.push(details.note);
   if (details.originalText) lines.push('', '<b>📜 Mensagem original do usuário:</b>', `<pre>${esc(details.originalText.slice(0, 1500))}</pre>`);
-  if (logId) lines.push('', `<b>📝 Log ID:</b> <code>${logId}</code>`, '<i>Use /editban [ID] [motivo] para editar o motivo do ban</i>');
+  if (logId) lines.push('', `<b>📝 Log ID:</b> <code>${logId}</code>`, '<i>Edite o motivo pelo Painel Administrativo em Membros.</i>');
   return lines.join('\n');
 }
 
@@ -93,9 +96,10 @@ export async function punish(
   telegram: Telegram, runtime: BotRuntime, request: NewAction & { chatId: number }, details: LogDetails, logKind?: string,
 ): Promise<ActionOutcome & { log: SentLog | null; failed: boolean }> {
   const outcome = await runtime.punish(request);
-  const failed = (await enforce(telegram, outcome.action, details.userId, [request.chatId])).length > 0;
-  if (outcome.escalation) await enforce(telegram, outcome.escalation, details.userId, [request.chatId]);
-  if ((outcome.escalation ?? outcome.action).type === 'ban') await deleteWelcome(telegram, request.chatId, details.userId);
+  const actionFailed = (await enforce(telegram, outcome.action, details.userId, [request.chatId])).length > 0;
+  const escalationFailed = outcome.escalation ? (await enforce(telegram, outcome.escalation, details.userId, [request.chatId])).length > 0 : false;
+  const failed = actionFailed || escalationFailed;
+  if (!failed && (outcome.escalation ?? outcome.action).type === 'ban') await deleteWelcome(telegram, request.chatId, details.userId);
   const log = await logAction(telegram, runtime, outcome.action, details, request.chatId, logKind);
   if (log) await runtime.updateAction(outcome.action.id, { logChatId: log.chatId, logMessageId: log.messageId });
   if (outcome.escalation) {
@@ -115,7 +119,22 @@ export const fillTemplate = (template: string, values: Record<string, string | n
  * Por isso nada aqui chama a API sobre esta punição.
  */
 export async function applyModeration(telegram: Telegram, runtime: BotRuntime, order: ModerationOrder): Promise<{ failedChatIds: number[]; log: SentLog | null }> {
-  const { action, chatIds, telegramUserId: userId } = order;
+  if (order.operation === 'edit_reason') {
+    if (order.logChatId && order.logMessageId && order.user?.telegramId) {
+      const text = actionLogText(order.action, {
+        userId: order.user.telegramId,
+        name: order.user.name,
+        username: order.user.username,
+        by: order.action.moderator ?? 'Administrador',
+        note: '✏️ Motivo atualizado pelo painel.',
+      }, order.logMessageId);
+      await telegram.editMessageText(order.logChatId, order.logMessageId, undefined, text, sendExtra({})).catch(() => undefined);
+    }
+    return { failedChatIds: [], log: order.logChatId && order.logMessageId ? { chatId: order.logChatId, messageId: order.logMessageId } : null };
+  }
+  const { action } = order;
+  const userId = order.telegramUserId!;
+  const chatIds = order.chatIds ?? [];
   const target = order.escalation ?? action;
   const failedChatIds = order.operation === 'apply' ? await enforce(telegram, target, userId, chatIds) : await lift(telegram, action.type, userId, chatIds);
   if (chatIds.length && failedChatIds.length === chatIds.length) {
@@ -132,12 +151,29 @@ export async function applyModeration(telegram: Telegram, runtime: BotRuntime, o
       + `<b>📋 Grupo:</b> ${esc(action.groupName ?? 'Todos')}\n<b>Punição:</b> ${action.type}`);
     return { failedChatIds, log };
   }
-  if (action.type === 'warn' && chatIds.length === 1) {
-    const template = (await runtime.community(chatIds[0]))?.config.messages.warn;
-    const text = template && fillTemplate(template, {
-      username: mention(userId, name), warns: order.warnCount ?? 1, limit: order.warnLimit ?? 3, reason: esc(action.reason ?? 'Não informado') });
-    if (text) await telegram.sendMessage(chatIds[0], text, sendExtra({})).catch(() => undefined);
+  if (target.type === 'ban') {
+    const failedSet = new Set(failedChatIds);
+    for (const chatId of chatIds) {
+      if (!failedSet.has(chatId)) await deleteWelcome(telegram, chatId, userId);
+    }
   }
   const log = await logAction(telegram, runtime, action, details, chatIds[0]);
+  const escalationLog = order.escalation
+    ? await logAction(telegram, runtime, order.escalation, { ...details, by: 'Sistema' }, chatIds[0])
+    : null;
+  if (action.type === 'warn' && chatIds.length === 1) {
+    const groupConfig = (await runtime.community(chatIds[0]))?.config;
+    const mentionHtml = mention(userId, name);
+    const text = order.escalation?.type === 'ban'
+      ? fillTemplate(groupConfig?.messages.ban || '🚫 {{username}} foi banido.', {
+        username: mentionHtml, reason: esc(order.escalation.reason ?? action.reason ?? 'Não informado'),
+      }) + (escalationLog ? `\nConfira detalhes <a href="${messageLink(escalationLog.chatId, escalationLog.messageId)}">aqui</a>` : '')
+      : groupConfig?.messages.warn
+        ? fillTemplate(groupConfig.messages.warn, {
+          username: mentionHtml, warns: order.warnCount ?? 1, limit: order.warnLimit ?? 3, reason: esc(action.reason ?? 'Não informado'),
+        }) + (order.escalation ? '\n🔇 Esta foi a última advertência: a pessoa foi silenciada.' : '') + detailsLink(log)
+        : '';
+    if (text) await telegram.sendMessage(chatIds[0], text, sendExtra({})).catch(() => undefined);
+  }
   return { failedChatIds, log };
 }

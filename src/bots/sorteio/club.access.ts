@@ -30,3 +30,28 @@ export async function revokeSubscription(telegram: Telegram, runtime: BotRuntime
 export async function revokeTitle(telegram: Telegram, runtime: BotRuntime, userId: number): Promise<TitleResult> {
   return removeClubAccess(telegram, await openGroups(runtime), userId);
 }
+
+/** Sincroniza em lote todos os assinantes do Clubinho no Telegram (promove ativos, revoga inativos). */
+export async function syncAllSubscriptions(telegram: Telegram, runtime: BotRuntime): Promise<{ promoted: number; revoked: number; failed: number }> {
+  const subscribers = await runtime.subscribers();
+  let promoted = 0;
+  let revoked = 0;
+  let failed = 0;
+  for (const sub of subscribers) {
+    if (!sub.telegramId) continue;
+    try {
+      if (sub.status === 'Ativo' || sub.status === 'Expirando') {
+        const result = await grantClubAccess(telegram, runtime, sub);
+        if (result.failed.length) failed++;
+        else promoted++;
+      } else {
+        const result = await revokeClubAccess(telegram, runtime, sub.telegramId);
+        if (result.failed.length) failed++;
+        else revoked++;
+      }
+    } catch {
+      failed++;
+    }
+  }
+  return { promoted, revoked, failed };
+}

@@ -1,10 +1,9 @@
 import { Context } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { CommandHandler } from '../../core/telegram/commands';
-import { esc, formatDateTime, fullName, mentionUser } from '../../core/telegram/html';
-import { sendLog } from '../../core/telegram/logs';
-import { IncomingMessage, mediaOf, repliedMessage, replyHtml, threadOf, toUser } from '../../core/telegram/message';
-import { renderTemplate, sendTemplate, toHtml } from '../../core/telegram/templates';
+import { esc, fullName, mentionUser } from '../../core/telegram/html';
+import { IncomingMessage, repliedMessage, replyHtml, threadOf, toUser } from '../../core/telegram/message';
+import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
 
 /** Responde à primeira `#palavra` cadastrada. Se a mensagem for uma resposta, o extra vai para quem foi respondido. */
 export async function answerExtra(ctx: Context, runtime: BotRuntime, message: IncomingMessage): Promise<void> {
@@ -21,29 +20,6 @@ export async function answerExtra(ctx: Context, runtime: BotRuntime, message: In
 
 export function extraCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    extra: async (ctx, { args, message }) => {
-      const replied = repliedMessage(message);
-      const [keyword] = args.split(/\s+/);
-      const typed = args.slice(keyword.length).trim();
-      if (!keyword || (!replied && !typed)) {
-        return replyHtml(ctx, '❌ Responda à mensagem que deseja salvar, ou escreva a resposta:\n\n<code>/extra #regras</code> (respondendo)\n<code>/extra #regras Leia as regras!</code>\n\n'
-          + '<b>Variáveis:</b> <code>{{user}}</code>, <code>{{username}}</code>, <code>{{userid}}</code>, <code>{{%}}</code> e <code>{{button:Texto|https://link}}</code>');
-      }
-      const name = keyword.replace(/^#/, '').toLowerCase();
-      const media = replied ? mediaOf(replied) : null;
-      const exists = (await runtime.extras()).some((item) => item.keyword === name);
-      const text = replied ? toHtml(replied) : typed;
-      const saved = await runtime.saveExtra(name, { text: text || null, mediaType: media?.type ?? null, telegramFileId: media?.fileId ?? null });
-      await sendLog(ctx.telegram, runtime, 'extra',
-        `#EXTRA 📌 <b>${exists ? 'Atualização' : 'Novo extra'}</b>\n\n<b>• Palavra:</b> #${esc(saved.keyword)}\n<b>• Mídia:</b> ${media?.type ?? 'texto'}\n<b>• Adm:</b> ${mentionUser(toUser(ctx.from!))}\n<b>• Data:</b> ${formatDateTime(new Date())}`);
-      await replyHtml(ctx, `✅ Extra <b>#${esc(saved.keyword)}</b> ${exists ? 'atualizado' : 'salvo'}!`);
-    },
-    extradel: async (ctx, { args }) => {
-      const keyword = args.split(/\s+/)[0].replace(/^#/, '').toLowerCase();
-      if (!keyword) return replyHtml(ctx, '❌ Use: <code>/extradel #palavra</code>');
-      await runtime.deleteExtra(keyword);
-      await replyHtml(ctx, `✅ Extra <b>#${esc(keyword)}</b> apagado.`);
-    },
     extralist: async (ctx) => {
       const extras = await runtime.extras();
       await replyHtml(ctx, extras.length

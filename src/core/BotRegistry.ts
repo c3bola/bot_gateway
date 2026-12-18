@@ -15,7 +15,8 @@ import { registerLifecycle } from './telegram/lifecycle';
 import { reportError } from './telegram/logs';
 
 export type BotKind = 'fortme' | 'guardaoi' | 'sorteio';
-export interface RunningBot { id: string; kind: BotKind; telegraf: Telegraf; runtime: BotRuntime }
+export type BotRuntimeStatus = 'online' | 'maintenance' | 'offline';
+export interface RunningBot { id: string; kind: BotKind; telegraf: Telegraf; runtime: BotRuntime; status: BotRuntimeStatus }
 
 const KIND_BY_CATEGORY: Record<string, BotKind> = { 'Engajamento': 'fortme', 'Moderação': 'guardaoi', 'Sorteios': 'sorteio' };
 /** O IO Guard é o ambiente de testes do GuardaOi, com dados e comandos próprios. */
@@ -30,8 +31,20 @@ export class BotRegistry {
     return this.bots.get(botId);
   }
 
+  all(): RunningBot[] {
+    return [...this.bots.values()];
+  }
+
   ofKind(kind: BotKind): RunningBot[] {
-    return [...this.bots.values()].filter((bot) => bot.kind === kind);
+    return [...this.bots.values()].filter((bot) => bot.kind === kind && bot.status !== 'offline');
+  }
+
+  setStatus(botId: string, status: BotRuntimeStatus): void {
+    const bot = this.bots.get(botId);
+    if (bot) {
+      bot.status = status;
+      console.log(`[BotRegistry] Status em memória de ${botId} atualizado para "${status}".`);
+    }
   }
 
   async loadAndConfigureRoutes(fastify: FastifyInstance): Promise<void> {
@@ -55,16 +68,24 @@ export class BotRegistry {
     telegraf.catch((error, ctx) => reportError(telegraf, runtime, error, { updateType: ctx.updateType, chatId: ctx.chat?.id, userId: ctx.from?.id }));
     registerLifecycle(telegraf, runtime);
     this.schedules.push(...SETUP[kind](telegraf, runtime));
-    this.bots.set(id, { id, kind, telegraf, runtime });
+    this.bots.set(id, { id, kind, telegraf, runtime, status: 'online' });
 
     fastify.post(`/webhook/${id}`, async (request: FastifyRequest<{ Body: Update }>, reply: FastifyReply) => {
       if (config.TELEGRAM_WEBHOOK_SECRET
         && !sameSecret(String(request.headers['x-telegram-bot-api-secret-token'] ?? ''), config.TELEGRAM_WEBHOOK_SECRET)) {
         return reply.status(401).send({ ok: false });
       }
+      if (this.bots.get(id)?.status === 'offline') return { ok: true, note: 'bot_offline' };
       const update = request.body;
+      if (!scheduler.hasCapacity(id)) {
+        console.warn(`[BotRegistry] Sobrecarga: fila cheia para ${id}, pedindo retry ao Telegram.`);
+        return reply.status(503).send({ ok: false, note: 'overloaded' });
+      }
       if (update?.update_id && !await IdempotencyManager.isNewUpdate(id, update.update_id)) return { ok: true, note: 'duplicate_ignored' };
-      if (!scheduler.schedule(id, () => telegraf.handleUpdate(update))) console.warn(`[BotRegistry] Sobrecarga: update descartado para ${id}.`);
+      if (!scheduler.schedule(id, () => telegraf.handleUpdate(update))) {
+        console.warn(`[BotRegistry] Sobrecarga ao enfileirar update para ${id}.`);
+        return reply.status(503).send({ ok: false, note: 'overloaded' });
+      }
       // 200 imediato: o Telegram reenviaria o update enquanto o bot trabalha.
       return { ok: true };
     });
