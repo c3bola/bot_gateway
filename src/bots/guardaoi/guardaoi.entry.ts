@@ -7,13 +7,14 @@ import { registerCommands } from '../../core/telegram/commands';
 import { esc, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { deleteQuietly, groupIdOf, IncomingMessage, messageOf, replyHtml, toUser } from '../../core/telegram/message';
+import { registerBanVoteButtons, requestBanVote } from './ban-votes';
 import { answerExtra, extraCommands } from './extras';
-import { filterMessage, handlePartnerPost, scheduleMediaRemoval } from './filters';
+import { filterMessage, scheduleMediaRemoval } from './filters';
 import { groupCommands } from './groups.commands';
 import { moderationCommands, registerModerationButtons } from './moderation.commands';
 import { nightModeCommands } from './nightmode';
-import { partnerCommands } from './partners';
 import { isMember } from './permissions';
+import { handleGroupPromotion, handlePrivatePromotion, promotionCommands, registerPromotionButtons } from './promotions';
 import { onRulesChannelJoin, registerRulesButton, rulesCommands } from './rules';
 import { guardaoiSchedules } from './schedules';
 import { isSupportChat, registerSupportButtons, relayFromStaff, relayFromUser, supportCommands } from './support';
@@ -24,11 +25,17 @@ const TELEGRAM_SERVICE_ID = 777000;
 
 export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerCommands(bot, runtime, {
-    ...moderationCommands(runtime), ...nightModeCommands(runtime), ...supportCommands(runtime), ...partnerCommands(runtime),
+    ...moderationCommands(runtime), ...nightModeCommands(runtime), ...supportCommands(runtime), ...promotionCommands(runtime),
     ...extraCommands(runtime), ...rulesCommands(runtime), ...groupCommands(runtime),
   }, {
     allowedWhileDisabled: ['myid'],
     onAdminOnly: async (ctx, call) => {
+      // Para a equipe, /ban pune na hora. Para um assinante, só abre uma votação, e apenas onde ela foi ligada.
+      const chatId = groupIdOf(ctx);
+      if (call.name === 'ban' && chatId && call.context.isSubscriber) {
+        const group = await runtime.community(chatId);
+        if (group?.config.banVote.status) return requestBanVote(ctx, runtime, group, call.message);
+      }
       await replyHtml(ctx, '🚫 <b>ACESSO NEGADO, JOGADOR!</b>\n\nEste comando é exclusivo dos administradores.');
       await sendLog(ctx.telegram, runtime, 'erro',
         `#ALERTA 🚨 <b>Tentativa sem permissão</b>\n\n<b>👤 Usuário:</b> ${mentionUser(toUser(ctx.from!))}\n<b>🆔 ID:</b> <code>${ctx.from!.id}</code>\n<b>⌨️ Comando:</b> /${call.name}\n<b>💬 Local:</b> ${esc(call.context.communityName ?? 'Privado')}`,
@@ -39,6 +46,8 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerRulesButton(bot, runtime);
   registerSupportButtons(bot, runtime);
   registerWelcomeButtons(bot, runtime);
+  registerPromotionButtons(bot, runtime);
+  registerBanVoteButtons(bot, runtime);
 
   bot.on('chat_member', async (ctx) => {
     const { chat, old_chat_member: before, new_chat_member: after } = ctx.chatMember;
@@ -81,6 +90,7 @@ async function joinOnce(ctx: Context, runtime: BotRuntime, group: Community, use
 
 async function handlePrivate(ctx: Context, runtime: BotRuntime, message: IncomingMessage): Promise<void> {
   if (message.text?.startsWith('/')) return;
+  if (await handlePrivatePromotion(ctx, runtime, message)) return;
   await relayFromUser(ctx, runtime, message);
 }
 
@@ -90,6 +100,6 @@ async function handleGroupMessage(ctx: Context, runtime: BotRuntime, group: Comm
   if (await isSupportChat(runtime, group.chatId)) return relayFromStaff(ctx, runtime, message);
   if (await filterMessage(ctx, runtime, group, message)) return;
   await scheduleMediaRemoval(runtime, group, message);
-  await handlePartnerPost(ctx, runtime, group, message);
+  await handleGroupPromotion(ctx, runtime, group, message);
   await answerExtra(ctx, runtime, message);
 }

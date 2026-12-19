@@ -6,8 +6,10 @@ import { every, Schedule } from '../../core/jobs/schedule';
 import { esc, saoPauloNow } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { isPermanent, sleep } from '../../core/telegram/message';
+import { settleBanVotes } from './ban-votes';
 import { lift } from './moderation.actions';
 import { runNightMode } from './nightmode';
+import { settlePromotions } from './promotions';
 
 const REPORT_TIME = '21:00';
 const TWO_DAYS = 2 * 86_400;
@@ -42,6 +44,10 @@ export function guardaoiSchedules(bot: Telegraf, runtime: BotRuntime): Schedule[
         }
       }
     }),
+
+    every(15, `votações de ${botId}`, () => settleBanVotes(bot.telegram, runtime)),
+
+    every(60, `divulgações de ${botId}`, () => settlePromotions(bot.telegram, runtime)),
 
     every(20, `limpeza de ${botId}`, async () => {
       const fresh = (await runtime.dueDeletions()).map((item) => ({ ...item, attempts: 0 }));

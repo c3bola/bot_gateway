@@ -249,13 +249,227 @@ describe('bots com a API', { skip }, () => {
     });
 
     it('responde aos comandos mantidos e ignora comandos admin removidos', async () => {
-      const commands = ['/help', '/myid', '/livre', '/listtopics', '/parceiro', '/link', '/tag', '/fecharticket', '/ban', '/unban', '/mute', '/unmute', '/warn'];
+      const commands = ['/help', '/myid', '/livre', '/listtopics', '/divulgar', '/parceiro', '/link', '/tag', '/fecharticket', '/ban', '/unban', '/mute', '/unmute', '/warn'];
       for (const command of commands) {
         assert.ok((await say(bot(), chatOf(owner), owner, command)).length + (await say(bot(), group, owner, command)).length, command);
       }
       for (const removed of ['/config', '/logoi', '/rgatendimento', '/addpartner', '/extra', '/blacklist', '/registergroup']) {
         assert.equal((await say(bot(), chatOf(owner), owner, removed)).length, 0, removed);
       }
+    });
+  });
+
+  describe('divulgação e votação do Clubinho', () => {
+    const bot = () => bots.guardaoi;
+    const [elite, ...voters] = [20, 21, 22, 23, 24].map((offset) => person(offset, `Assinante ${offset}`));
+    const target = person(30, 'Alvo');
+    const news = { id: group.id - 5, type: 'channel', title: `Notícias ${run}` };
+    const photo = (caption, tag) => ({
+      photo: [{ file_id: 'pequena' }, { file_id: 'grande' }], caption,
+      caption_entities: [{ type: 'bold', offset: 0, length: 3 }, { type: 'hashtag', offset: caption.indexOf(tag), length: tag.length }] });
+    const used = async (user) => (await bot().runtime.clubRights(user.id));
+    const only = (calls, method) => calls.filter((call) => call.method === method);
+    const withPlan = (user, code) => pool.query(
+      `UPDATE economy.tb_subscription SET fk_id_plan_version = (
+         SELECT v.id_plan_version FROM economy.tb_club_plan_version v JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan WHERE p.code = $2 ORDER BY v.id_plan_version DESC LIMIT 1)
+       WHERE fk_id_user = (SELECT fk_id_user FROM iam.tb_user_identity WHERE provider = 'telegram' AND provider_user_id = $1)`, [String(user.id), code]);
+    const restricted = (fields) => ({ status: 'restricted', is_member: true, until_date: 0, user: target, can_send_messages: true, ...fields });
+    const setMember = (chat, user, member) => harness.telegram.members.set(`${chat.id}:${user.id}`, member);
+    const settle = async () => {
+      harness.takeCalls();
+      await require('../dist/bots/guardaoi/ban-votes.js').settleBanVotes(bot().bot.telegram, bot().runtime);
+      return harness.takeCalls();
+    };
+    const openVote = async (author = elite) => {
+      await pool.query(`UPDATE community.tb_ban_vote SET closed_at = closed_at - INTERVAL '1 day', created_at = created_at - INTERVAL '2 days'`);
+      const calls = await say(bot(), group, author, '/ban', reply(target, { text: 'mensagem ruim' }));
+      const { rows: [vote] } = await pool.query(`SELECT id_vote AS id, status FROM community.tb_ban_vote ORDER BY created_at DESC LIMIT 1`);
+      return { calls, id: vote?.id, status: vote?.status };
+    };
+    const voteRow = async (id) => (await pool.query('SELECT status, restriction_active AS restricted FROM community.tb_ban_vote WHERE id_vote = $1', [id])).rows[0];
+
+    before(async () => {
+      await bots.sorteio.runtime.context({ id: target.id, firstName: 'Alvo' });
+      for (const user of [elite, ...voters]) {
+        await bots.sorteio.runtime.registerPayment({ user: { id: user.id, firstName: user.first_name }, requestedBy: owner.id, months: 2, amount: 6, receiptFileId: `r${user.id}`, receiptUniqueId: `r${user.id}` });
+      }
+      await withPlan(elite, 'elite');
+      await pool.query('UPDATE community.tb_comunidade SET is_official = TRUE WHERE platform_id = $1', [group.id]);
+      for (const chat of [vip, news]) await bot().runtime.registerCommunity({ id: chat.id, type: chat.type, title: chat.title, isForum: chat === vip });
+      await pool.query('UPDATE community.tb_comunidade SET is_forum = TRUE, is_vip = TRUE WHERE platform_id = $1', [vip.id]);
+    });
+
+    it('fixa a foto com hashtag inteira e conta uma unidade', async () => {
+      assert.equal(only(await say(bot(), group, elite, undefined, photo('Bem #divertido', '#divertido')), 'pinChatMessage').length, 0);
+      const update = harness.message(group, elite, photo('Canal novo #Divulgação #pub', '#Divulgação'));
+      const calls = await deliver(bot(), update);
+      assert.equal(only(calls, 'pinChatMessage')[0].payload.message_id, update.message.message_id);
+      assert.match(texts(calls), /Restam <b>2 de 3/);
+      // O mesmo update de novo não fixa nem gasta outra vez.
+      assert.equal(only(await deliver(bot(), update), 'pinChatMessage').length, 0);
+      assert.equal((await used(elite)).group.used, 1);
+      const video = { video: { file_id: 'v' }, caption: 'Veja #div', caption_entities: [{ type: 'hashtag', offset: 5, length: 4 }] };
+      assert.match(texts(await say(bot(), group, elite, undefined, video)), /foto com legenda/);
+    });
+
+    it('não gasta o saldo quando o Telegram recusa fixar e retoma quando não responde', async () => {
+      harness.telegram.failures.push({ method: 'pinChatMessage', code: 400, description: 'Bad Request: not enough rights' });
+      assert.match(texts(await say(bot(), group, elite, undefined, photo('A #div', '#div'))), /não foi gasto/);
+      assert.deepEqual([(await used(elite)).group.used, (await used(elite)).group.available], [1, 2]);
+      for (let attempt = 0; attempt < 3; attempt++) harness.telegram.failures.push({ method: 'pinChatMessage', code: 500, description: 'Internal' });
+      await say(bot(), group, elite, undefined, photo('B #div', '#div'));
+      harness.telegram.failures.length = 0;
+      assert.equal((await used(elite)).group.available, 1);
+      await pool.query(`UPDATE economy.tb_promotion SET updated_at = updated_at - INTERVAL '10 minutes'`);
+      harness.takeCalls();
+      await require('../dist/bots/guardaoi/promotions.js').settlePromotions(bot().bot.telegram, bot().runtime);
+      assert.equal(only(harness.takeCalls(), 'pinChatMessage').length, 1);
+      assert.equal((await used(elite)).group.used, 2);
+    });
+
+    it('explica a quem não tem assinatura ou plano', async () => {
+      assert.match(texts(await say(bot(), group, bia, undefined, photo('C #div', '#div'))), /assinatura ativa/);
+      assert.match(texts(await say(bot(), group, voters[0], undefined, photo('D #div', '#div'))), /não inclui/);
+      assert.match(texts(await say(bot(), chatOf(elite), elite, '/divulgar')), /1 de 3/);
+      assert.match(texts(await say(bots.sorteio, chatOf(elite), elite, '/assinatura')), /Plano:<\/b> Elite[\s\S]*1 de 3/);
+    });
+
+    it('publica no canal só depois de um administrador aprovar, uma única vez', async () => {
+      await withPlan(elite, 'surreal');
+      const ask = () => say(bot(), chatOf(elite), elite, undefined, photo('Meu canal #div', '#div'));
+      assert.match(texts(await ask()), /ainda não está configurada/);
+      await bot().runtime.saveChannel('ticket:divulgacao', staff.id, 9);
+      await bot().runtime.saveChannel('noticias', news.id);
+      const asked = await ask();
+      const card = asked.find((call) => call.payload.reply_markup && call.payload.chat_id === staff.id);
+      assert.equal(card.payload.message_thread_id, 9);
+      const [approve, refuse] = card.payload.reply_markup.inline_keyboard[0].map((item) => item.callback_data);
+      assert.match(texts(await tap(bot(), staff, bia, approve)), /permissão/);
+
+      // O canal recusa: volta à análise sem gastar o saldo.
+      harness.telegram.failures.push({ method: 'sendPhoto', code: 403, description: 'Forbidden: bot is not a member' });
+      assert.match(texts(await tap(bot(), staff, owner, approve)), /recusou a publicação/);
+      assert.equal((await used(elite)).channel.used, 0);
+
+      const published = await tap(bot(), staff, owner, approve);
+      const [sent] = only(published, 'sendPhoto');
+      assert.deepEqual([sent.payload.chat_id, sent.payload.photo, sent.payload.caption, sent.payload.caption_entities[0].type], [news.id, 'grande', 'Meu canal #div', 'bold']);
+      assert.match(textOf(published.find((call) => call.payload.chat_id === elite.id)), /foi publicada/);
+      assert.equal(only(await tap(bot(), staff, owner, approve), 'sendPhoto').length, 0);
+      assert.ok(!(await tap(bot(), staff, owner, refuse.replace('pr_no', 'pr_r0'))).some((call) => call.payload.chat_id === elite.id));
+      assert.match(texts(await ask()), /já usou/);
+    });
+
+    it('recusa com motivo, devolve o saldo e abre o atendimento', async () => {
+      await pool.query('DELETE FROM economy.tb_promotion');
+      const card = (await say(bot(), chatOf(elite), elite, undefined, photo('Outro #div', '#div'))).find((call) => call.payload.reply_markup);
+      const id = card.payload.reply_markup.inline_keyboard[0][0].callback_data.slice('pr_ok_'.length);
+      const [menu] = await tap(bot(), staff, owner, `pr_no_${id}`);
+      assert.ok(menu.payload.reply_markup.inline_keyboard.length > 2);
+      const refused = await tap(bot(), staff, owner, `pr_r0_${id}`);
+      assert.match(textOf(refused.find((call) => call.payload.chat_id === elite.id)), /não foi aprovada[\s\S]*fora das regras/);
+      assert.equal((await used(elite)).channel.available, 1);
+      assert.ok(await bot().runtime.findTicket({ userId: elite.id }));
+      // Com um atendimento aberto, a próxima foto pede confirmação em vez de furar a conversa.
+      const [question] = await say(bot(), chatOf(elite), elite, undefined, photo('De novo #div', '#div'));
+      assert.deepEqual(question.payload.reply_markup.inline_keyboard.flat().map((item) => item.callback_data), ['pr_ask', 'pr_relay']);
+    });
+
+    it('a votação só existe onde foi ligada e protege a equipe', async () => {
+      assert.match(texts(await say(bot(), group, elite, '/ban', reply(target))), /ACESSO NEGADO/);
+      await bot().runtime.updateCommunity(group.id, { config: { banVote: { status: true, minutes: 10, votes: 3 } } });
+      await harness.store.clear();
+      assert.match(texts(await say(bot(), group, bia, '/ban', reply(target))), /ACESSO NEGADO/);
+      assert.match(texts(await say(bot(), group, elite, '/ban')), /responda com/);
+      setMember(group, target, { status: 'administrator', user: target });
+      const refused = await say(bot(), group, elite, '/ban', reply(target));
+      assert.match(texts(refused), /administradores/);
+      assert.equal(only(refused, 'restrictChatMember').length, 0);
+      assert.equal(only(refused, 'createForumTopic').length, 1, 'o primeiro pedido prepara o tópico das votações');
+      harness.telegram.members.delete(`${group.id}:${target.id}`);
+      assert.equal((await pool.query('SELECT 1 FROM community.tb_ban_vote')).rowCount, 0);
+    });
+
+    it('usa o mesmo tópico, silencia, avisa no privado e bane com o pedido mais três votos', async () => {
+      harness.telegram.failures.push({ method: 'sendMessage', code: 403, description: 'Forbidden: bot was blocked by the user' });
+      const { calls, id } = await openVote();
+      assert.equal(only(calls, 'createForumTopic').length, 0);
+      assert.equal((await bot().runtime.channel('clube:votacao')).chatId, vip.id);
+      // A primeira publicação falhou: nada fica aberto nem silenciado.
+      assert.deepEqual(await voteRow(id), { status: 'cancelled', restricted: false });
+      assert.equal(only(calls, 'restrictChatMember').length, 1, 'só o silêncio: a pessoa aparece como membro comum, sem restrição a desfazer');
+
+      const second = await openVote();
+      assert.equal(only(second.calls, 'createForumTopic').length, 0);
+      const [muted] = only(second.calls, 'restrictChatMember');
+      assert.ok(!muted.payload.permissions.can_send_messages && muted.payload.until_date * 1000 > Date.now() + 600_000);
+      const privates = only(second.calls, 'sendMessage').filter((call) => call.payload.chat_id > 0).map((call) => call.payload.chat_id);
+      assert.ok(voters.every((user) => privates.includes(user.id)) && !privates.includes(elite.id) && !privates.includes(target.id));
+      // Enquanto a votação corre, /livre e sair e voltar não soltam a pessoa.
+      assert.equal(only(await say(bot(), group, target, '/livre'), 'restrictChatMember').length, 0);
+      assert.equal(only(await deliver(bot(), harness.message(group, target, { new_chat_members: [target] })), 'restrictChatMember').length, 0);
+
+      const vote = (user, chat = vip) => tap(bot(), chat, user, `vb_yes_${second.id}`);
+      assert.match(texts(await vote(elite)), /já conta/);
+      assert.match(texts(await vote(bia)), /assinatura ativa/);
+      setMember(vip, voters[0], { status: 'left', user: voters[0] });
+      assert.match(texts(await vote(voters[0])), /grupo do Clubinho/);
+      harness.telegram.members.delete(`${vip.id}:${voters[0].id}`);
+      await vote(voters[0], chatOf(voters[0]));
+      assert.match(texts(await vote(voters[0])), /já votou/);
+      assert.equal(only(await vote(voters[1]), 'banChatMember').length, 0);
+      const last = await vote(voters[2]);
+      assert.deepEqual(only(last, 'banChatMember').map((call) => [call.payload.chat_id, call.payload.user_id, call.payload.until_date]), [[group.id, target.id, undefined]]);
+      assert.match(texts(last), /banido por votação[\s\S]*\/atendimento/);
+      assert.equal((await voteRow(second.id)).status, 'approved');
+      assert.equal(only(await vote(voters[3]), 'banChatMember').length, 0);
+      await say(bot(), group, owner, `/unban ${target.id}`);
+    });
+
+    it('o veto de um administrador devolve a restrição que a pessoa já tinha', async () => {
+      setMember(group, target, restricted({ can_send_photos: false, can_send_polls: true }));
+      const { id } = await openVote();
+      assert.match(texts(await tap(bot(), vip, voters[0], `vb_veto_${id}_${group.id}`)), /permissão/);
+      const calls = await tap(bot(), vip, owner, `vb_veto_${id}_${group.id}`);
+      const [back] = only(calls, 'restrictChatMember');
+      assert.deepEqual([back.payload.permissions.can_send_messages, back.payload.permissions.can_send_photos, back.payload.permissions.can_send_polls], [true, false, true]);
+      assert.deepEqual(await voteRow(id), { status: 'vetoed', restricted: false });
+    });
+
+    it('não solta quem já estava mudo', async () => {
+      setMember(group, target, restricted({ can_send_messages: false }));
+      const { calls, id } = await openVote();
+      assert.equal(only(calls, 'restrictChatMember').length, 0);
+      assert.equal(only(await tap(bot(), vip, owner, `vb_veto_${id}_${group.id}`), 'restrictChatMember').length, 0);
+    });
+
+    it('recria o tópico apagado e encerra pelo prazo mesmo depois de um reinício', async () => {
+      setMember(group, target, restricted({}));
+      harness.telegram.failures.push({ method: 'sendMessage', code: 400, description: 'Bad Request: message thread not found' });
+      const { calls, id } = await openVote();
+      assert.equal(only(calls, 'createForumTopic').length, 1);
+      assert.equal((await voteRow(id)).status, 'open');
+      assert.equal((await settle()).length, 0);
+      await pool.query(`UPDATE community.tb_ban_vote SET expires_at = NOW() - INTERVAL '1 second' WHERE id_vote = $1`, [id]);
+      const ended = await settle();
+      assert.ok(only(ended, 'restrictChatMember')[0].payload.permissions.can_send_messages);
+      assert.match(texts(ended), /sem banimento/);
+      assert.deepEqual(await voteRow(id), { status: 'expired', restricted: false });
+      assert.equal((await settle()).length, 0);
+    });
+
+    it('não anuncia banimento recusado e retoma os votos que o Telegram não confirmou', async () => {
+      setMember(group, target, { status: 'member', user: target });
+      const { id } = await openVote();
+      for (const user of voters.slice(0, 2)) await tap(bot(), vip, user, `vb_yes_${id}`);
+      await bot().runtime.voteForBan(id, { id: voters[2].id, firstName: 'C' });
+      harness.telegram.failures.push({ method: 'banChatMember', code: 400, description: 'Bad Request: not enough rights' });
+      setMember(group, target, restricted({ can_send_messages: false }));
+      const calls = await settle();
+      assert.equal((await voteRow(id)).status, 'failed');
+      assert.doesNotMatch(texts(calls), /foi banido por votação/);
+      assert.ok(only(calls, 'restrictChatMember')[0].payload.permissions.can_send_messages, 'o silêncio da votação é desfeito');
+      assert.deepEqual((await bot().runtime.moderationStatus(target.id)).actions, []);
     });
   });
 
