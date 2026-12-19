@@ -6,12 +6,33 @@ export interface TelegramChat { id: number; title?: string; type: string; userna
 /** Pessoa como a API devolve. */
 export interface Person { id: string; telegramId: number | null; name: string; username: string | null; avatar: string | null }
 
+export interface CommandResponseButton {
+  text: string;
+  type: 'callback' | 'url';
+  value: string;
+  color?: 'default' | 'primary' | 'success' | 'danger';
+  row?: number;
+}
+
+export interface CommandResponseConfig {
+  text?: string | null;
+  mediaUrl?: string | null;
+  textEnabled?: boolean;
+  imageEnabled?: boolean;
+  imageMode?: 'default' | 'fabric' | 'fixed';
+  fabricTemplateCode?: string | null;
+  buttonsEnabled?: boolean;
+  buttonsMode?: 'append' | 'replace';
+  buttons?: CommandResponseButton[];
+}
+
 export interface CommandAccess {
   trigger: string;
   allowed: boolean;
   reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only';
   responseText: string | null;
   responseMediaUrl: string | null;
+  responseConfig?: CommandResponseConfig;
   customConfig: Record<string, unknown>;
   isCustom: boolean;
 }
