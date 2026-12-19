@@ -1,7 +1,7 @@
 export interface Schedule { stop: () => Promise<void> }
 
-/** Repete a tarefa no intervalo, sem sobrepor execuções. `stop` espera a execução atual terminar. */
-export function every(seconds: number, name: string, task: () => Promise<unknown>): Schedule {
+/** Repete a tarefa no intervalo, sem sobrepor execuções; `firstAfter` adianta a primeira. `stop` espera a execução atual terminar. */
+export function every(seconds: number, name: string, task: () => Promise<unknown>, firstAfter = seconds): Schedule {
   let timer: NodeJS.Timeout;
   let stopped = false;
   let running: Promise<void> = Promise.resolve();
@@ -14,6 +14,6 @@ export function every(seconds: number, name: string, task: () => Promise<unknown
     if (!stopped) timer = setTimeout(start, seconds * 1000);
   };
   const start = () => { running = run(); };
-  timer = setTimeout(start, seconds * 1000);
+  timer = setTimeout(start, firstAfter * 1000);
   return { stop: () => { stopped = true; clearTimeout(timer); return running; } };
 }

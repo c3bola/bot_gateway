@@ -25,6 +25,9 @@ export function toChat(chat: Chat): TelegramChat | undefined {
   return { id: chat.id, type: chat.type, title: chat.title, username: 'username' in chat ? chat.username : undefined, isForum: 'is_forum' in chat ? Boolean(chat.is_forum) : undefined };
 }
 
+/** Grupo da conversa, ou `undefined` no privado. */
+export const groupIdOf = (ctx: Context): number | undefined => ctx.chat && ctx.chat.type !== 'private' ? ctx.chat.id : undefined;
+
 export const threadOf = (message?: { is_topic_message?: boolean; message_thread_id?: number }): number | undefined => message?.is_topic_message ? message.message_thread_id : undefined;
 
 const MEDIA_TYPES: MediaType[] = ['photo', 'animation', 'video', 'sticker', 'document', 'audio', 'voice'];

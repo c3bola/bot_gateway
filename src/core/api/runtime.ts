@@ -1,8 +1,8 @@
 import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
-  ActionOutcome, ActionRecord, ActionType, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, CashConfig, CashMonth, Channel, Community, CommunityPatch,
-  Extra, Giveaway, MemberState, NewAction, Partner, Person, Payment, Subscriber, TelegramChat, TelegramUser, Ticket,
+  ActionOutcome, ActionRecord, ActionType, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, Community, CommunityPatch,
+  Extra, Giveaway, MembershipReport, MemberState, NewAction, Partner, Person, Payment, PresenceReport, Subscriber, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
 const query = (values: Record<string, string | number | undefined>): string => {
@@ -21,10 +21,37 @@ const ALL_SCOPES: CacheScope[] = ['communities', 'admins', 'channels', 'commands
 
 /** Operações da API feitas em nome de um bot. Regras e dados ficam lá; aqui há apenas cache de leitura. */
 export class BotRuntime {
-  constructor(readonly botId: string) {}
+  /** Uma cópia roda o mesmo código, mas deixa as rotinas da comunidade (assinaturas) com o bot original. */
+  constructor(readonly botId: string, readonly isCopy = false) {}
 
   context(user: TelegramUser, chat?: TelegramChat, command?: string): Promise<BotContext> {
     return this.call('POST', '/context', { user, chat, command });
+  }
+
+  /** Papel e permissão no grupo onde a ação vale, para botões usados em outro chat. */
+  authorize(userId: number, chatId: number | undefined, command: string): Promise<{ allowed: boolean; reason: string; role: BotRole | null }> {
+    return this.call('POST', '/authorize', { userId, chatId, command });
+  }
+
+  recordEvent(event: BotEvent): Promise<void> {
+    return this.call('POST', '/events', event);
+  }
+
+  // ---- Presença do bot e das pessoas ----
+  knownChats(): Promise<{ chatId: number; presence: 'present' | 'absent' | 'unknown' }[]> {
+    return this.call('GET', '/presence');
+  }
+
+  reportPresence(chatId: number, report: PresenceReport): Promise<{ applied: boolean; presence: string }> {
+    return this.call('PUT', `/communities/${chatId}/presence`, report);
+  }
+
+  pendingMemberships(limit: number): Promise<{ telegramUserId: number; chatId: number }[]> {
+    return this.call('GET', `/memberships/pending${query({ limit })}`);
+  }
+
+  reportMemberships(items: MembershipReport[]): Promise<{ updated: number }> {
+    return this.call('POST', '/memberships/report', { items });
   }
 
   // ---- Comunidades, administradores e canais ----
@@ -91,7 +118,9 @@ export class BotRuntime {
     return this.change('channels', 'PUT', `/channels/${encodeURIComponent(purpose)}`, { chatId, threadId: threadId ?? null });
   }
 
-  commands(): Promise<BotCommand[]> {
+  /** Com `chatId`, só os comandos liberados naquele grupo. */
+  commands(chatId?: number): Promise<BotCommand[]> {
+    if (chatId !== undefined) return this.call('GET', `/commands${query({ chatId })}`);
     return cached(this.key('commands'), 60, () => this.call('GET', '/commands'));
   }
 
@@ -116,11 +145,13 @@ export class BotRuntime {
     return orNull(this.call('GET', `/moderation/logs/${messageId}`));
   }
 
-  updateAction(actionId: string, changes: { reason?: string; logChatId?: number; logMessageId?: number }): Promise<ActionRecord> {
+  updateAction(actionId: string, changes: { reason?: string; logChatId?: number; logMessageId?: number; executionError?: string }): Promise<ActionRecord> {
     return this.call('PATCH', `/moderation/${actionId}`, changes);
   }
 
-  updateMember(telegramUserId: number, changes: { chatId: number; customTag?: string | null; rulesAccepted?: boolean; status?: 'active' | 'left' | 'kicked' }): Promise<MemberState> {
+  updateMember(telegramUserId: number, changes: {
+    chatId: number; customTag?: string | null; rulesAccepted?: boolean; status?: 'active' | 'left' | 'kicked'; firstName?: string; lastName?: string; username?: string;
+  }): Promise<MemberState> {
     return this.call('PATCH', `/members/${telegramUserId}`, changes);
   }
 
@@ -259,8 +290,13 @@ export class BotRuntime {
     return this.call('PUT', '/subscriptions/tag', { userId, tag });
   }
 
-  cash(month?: string): Promise<{ months: CashMonth[]; total: CashMonth }> {
-    return this.call('GET', `/cash${query({ month })}`);
+  /** Resposta de um comando com o texto do grupo, do painel ou nativo. Os valores já vão escapados. */
+  response(command: string, input: { variant?: string; chatId?: number; values: Record<string, string | number>; suffix?: string }): Promise<CommandResponse> {
+    return this.call('POST', `/commands/${encodeURIComponent(command)}/response`, input);
+  }
+
+  cash(requestedBy: number, month?: string): Promise<CashReport> {
+    return this.call('GET', `/cash${query({ requestedBy, month })}`);
   }
 
   cashConfig(): Promise<CashConfig> {

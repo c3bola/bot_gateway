@@ -40,6 +40,8 @@ export function renderTemplate(template: string, values: Record<string, string |
   return { html, buttons };
 }
 
+const MAX_CAPTION = 1024;
+
 const stripTags = (html: string): string => html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
 export interface TemplateContent { html: string; buttons?: InlineKeyboardButton[][]; media?: { type: MediaType; fileId: string | InputFile } | null }
@@ -50,7 +52,7 @@ export async function sendTemplate(telegram: Telegram, chatId: number, { html, b
     const { parse_mode, link_preview_options, ...rest } = sendExtra({ ...options, markup: buttons.length ? keyboard(buttons) : undefined });
     const format = formatted ? { parse_mode } : {};
     if (!media) return telegram.sendMessage(chatId, text, { ...rest, ...format, link_preview_options });
-    const extra = { ...rest, ...format, caption: text.slice(0, 1024) || undefined };
+    const extra = { ...rest, ...format, caption: text || undefined };
     switch (media.type) {
       case 'photo': return telegram.sendPhoto(chatId, media.fileId, extra);
       case 'video': return telegram.sendVideo(chatId, media.fileId, extra);
@@ -61,10 +63,13 @@ export async function sendTemplate(telegram: Telegram, chatId: number, { html, b
       default: return telegram.sendDocument(chatId, media.fileId, extra);
     }
   });
+  // O limite da legenda conta só o texto visível. Cortar o HTML quebraria uma tag no meio.
+  const visible = stripTags(html);
+  if (media && visible.length > MAX_CAPTION) return post(visible.slice(0, MAX_CAPTION), false);
   try {
     return await post(html, true);
   } catch (error) {
     if (!(error instanceof TelegramError && /can't parse entities/i.test(error.description))) throw error;
-    return post(stripTags(html), false);
+    return post(visible, false);
   }
 }

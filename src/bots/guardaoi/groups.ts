@@ -3,7 +3,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { Community } from '../../core/api/types';
 import { esc, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { replyHtml, toUser } from '../../core/telegram/message';
+import { groupIdOf, replyHtml, toUser } from '../../core/telegram/message';
 
 /** Nome curto usado nos comandos feitos no privado: "Fortnite Brasil" vira `fortnite_brasil`. */
 export const groupKey = (name: string): string =>
@@ -21,7 +21,8 @@ export const groupList = (groups: Community[]): string => groups.map((group) => 
 /** Alterações de configuração feitas pelo Telegram ficam registradas no tópico de configuração. */
 export function logConfig(ctx: Context, runtime: BotRuntime, group: string, action: string): Promise<unknown> {
   return sendLog(ctx.telegram, runtime, 'configuracao',
-    `#CONFIG 🔧\n<b>• Adm:</b> ${mentionUser(toUser(ctx.from!))}\n<b>• Grupo:</b> ${esc(group)}\n<b>• Ação:</b> ${action}`);
+    `#CONFIG 🔧\n<b>• Adm:</b> ${mentionUser(toUser(ctx.from!))}\n<b>• Grupo:</b> ${esc(group)}\n<b>• Ação:</b> ${action}`,
+    undefined, { outcome: 'applied', chatId: groupIdOf(ctx), actorId: ctx.from!.id });
 }
 
 export async function requireGroup(ctx: Context, runtime: BotRuntime): Promise<Community | null> {

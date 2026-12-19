@@ -6,7 +6,7 @@ import { Schedule } from '../../core/jobs/schedule';
 import { registerCommands } from '../../core/telegram/commands';
 import { esc, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { deleteQuietly, IncomingMessage, messageOf, replyHtml, toUser } from '../../core/telegram/message';
+import { deleteQuietly, groupIdOf, IncomingMessage, messageOf, replyHtml, toUser } from '../../core/telegram/message';
 import { answerExtra, extraCommands } from './extras';
 import { filterMessage, handlePartnerPost, scheduleMediaRemoval } from './filters';
 import { groupCommands } from './groups.commands';
@@ -31,7 +31,8 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
     onAdminOnly: async (ctx, call) => {
       await replyHtml(ctx, '🚫 <b>ACESSO NEGADO, JOGADOR!</b>\n\nEste comando é exclusivo dos administradores.');
       await sendLog(ctx.telegram, runtime, 'erro',
-        `#ALERTA 🚨 <b>Tentativa sem permissão</b>\n\n<b>👤 Usuário:</b> ${mentionUser(toUser(ctx.from!))}\n<b>🆔 ID:</b> <code>${ctx.from!.id}</code>\n<b>⌨️ Comando:</b> /${call.name}\n<b>💬 Local:</b> ${esc(call.context.communityName ?? 'Privado')}`);
+        `#ALERTA 🚨 <b>Tentativa sem permissão</b>\n\n<b>👤 Usuário:</b> ${mentionUser(toUser(ctx.from!))}\n<b>🆔 ID:</b> <code>${ctx.from!.id}</code>\n<b>⌨️ Comando:</b> /${call.name}\n<b>💬 Local:</b> ${esc(call.context.communityName ?? 'Privado')}`,
+        undefined, { outcome: 'failed', chatId: groupIdOf(ctx), actorId: ctx.from!.id });
     },
   });
   registerModerationButtons(bot, runtime);

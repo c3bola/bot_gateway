@@ -4,12 +4,12 @@ import { CommandHandler } from '../../core/telegram/commands';
 import { helpText } from '../../core/telegram/help';
 import { esc, formatDate, fullName, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { replyHtml, requirePrivate, toUser } from '../../core/telegram/message';
+import { groupIdOf, replyHtml, requirePrivate, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
 
 export function groupCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    help: async (ctx, { context }) => replyHtml(ctx, await helpText(runtime, context.role)),
+    help: async (ctx, { context }) => replyHtml(ctx, await helpText(runtime, context.role, groupIdOf(ctx))),
 
     myid: async (ctx) => {
       const user = toUser(ctx.from!);

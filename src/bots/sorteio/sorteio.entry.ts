@@ -21,6 +21,8 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   });
   registerGiveawayButtons(bot, runtime);
 
+  // Duas instâncias avisariam o mesmo assinante duas vezes.
+  if (runtime.isCopy) return [];
   return [every(300, `assinaturas de ${runtime.botId}`, async () => {
     const { date, time } = saoPauloNow();
     if (time >= ROUTINE_TIME && await once(`subscriptions:${runtime.botId}:${date}`, TWO_DAYS)) await runDailySubscriptions(bot, runtime);

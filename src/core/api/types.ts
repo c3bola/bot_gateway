@@ -1,3 +1,5 @@
+import type { InlineKeyboardButton } from 'telegraf/types';
+
 /** Formatos de `/api/v1/bot-runtime` (contrato em fnbr-api/src/openapi, domínio bot-runtime). */
 export type BotRole = 'owner' | 'admin' | 'moderator';
 
@@ -35,6 +37,18 @@ export interface CommandAccess {
   responseConfig?: CommandResponseConfig;
   customConfig: Record<string, unknown>;
   isCustom: boolean;
+  /** Aviso escrito no painel para o bloqueio neste grupo. Nulo: o bot fica em silêncio. */
+  blockMessage?: string | null;
+}
+
+/** Resposta composta pela API, pronta para enviar. */
+export interface CommandResponse {
+  text: string;
+  mediaUrl: string | null;
+  buttons: InlineKeyboardButton[][];
+  origin: 'group' | 'command' | 'default';
+  /** O que impediu o uso do texto do painel. */
+  issues: string[];
 }
 
 export interface BotContext {
@@ -102,6 +116,19 @@ export interface NewAction {
   type: ActionType; user: TelegramUser; chatId?: number; moderatorId?: number;
   source: 'manual' | 'auto-warn' | 'auto-ban-blacklist' | 'auto-detection' | 'auto-ban-elsewhere' | 'rules'; reason?: string; durationHours?: number;
 }
+export interface PresenceReport {
+  source: 'event' | 'check'; at: string; presence?: 'present' | 'absent'; botStatus?: string | null; rights?: Record<string, boolean>;
+  memberCount?: number | null; error?: string | null;
+}
+export interface MembershipReport {
+  telegramUserId: number; chatId: number; status: 'active' | 'left' | 'kicked' | 'unknown'; firstName?: string; lastName?: string; username?: string;
+}
+export interface BotEvent {
+  kind: string; outcome?: 'info' | 'requested' | 'applied' | 'failed' | 'reverted' | 'pending'; summary: string;
+  chatId?: number | null; actorId?: number | null; targetId?: number | null; reference?: string | null;
+  delivery: 'delivered' | 'no_channel' | 'failed' | 'skipped';
+  destinationChatId?: number | null; destinationThreadId?: number | null; destinationMessageId?: number | null; deliveryError?: string | null;
+}
 export interface MemberState { userId: string; customTag: string | null; rulesAccepted: boolean; isMutedManually: boolean }
 export interface BlacklistEntry { kind: 'url' | 'word'; pattern: string; reason: string | null; groupId: string | null }
 export type MediaType = 'photo' | 'video' | 'animation' | 'sticker' | 'document' | 'audio' | 'voice';
@@ -109,14 +136,14 @@ export interface Extra { keyword: string; text: string | null; mediaType: MediaT
 export interface Partner { id: number; user: Person; name: string; description: string | null; inviteLink: string | null; posts: number; createdAt: string }
 export interface Ticket {
   id: string; type: string; typeName: string; status: 'open' | 'in_progress' | 'closed'; user: Person; attendant: string | null; inviteLink: string | null;
-  serviceChatId: number | null; serviceThreadId: number | null; serviceMessageId: number | null; createdAt: string; closedAt: string | null;
+  serviceChatId: number | null; serviceThreadId: number | null; serviceMessageId: number | null; createdAt: string; closedAt: string | null; botId?: string;
 }
 
 export interface Giveaway {
   id: string; number: number; title: string; type: string; value: string | null; description: string | null; cost: number;
   date: string | null; status: 'Ativo' | 'Finalizado' | 'Cancelado'; winnersCount: number; requiresSubscription: boolean;
   groupId: string; groupName: string; groupTelegramId: number; imageUrl: string | null; telegramFileId: string | null;
-  telegramMessageId: number | null; drawnAt: string | null; createdAt: string;
+  telegramMessageId: number | null; drawnAt: string | null; createdAt: string; botId?: string | null;
   participants: { id: string; telegramId: number | null; name: string; username: string | null; avatar: string | null; isWinner: boolean; position: number | null }[];
 }
 
@@ -128,4 +155,7 @@ export interface Payment { id: number; amount: number; months: number; startDate
 export interface CashMonth {
   month: string; subscribers: number; income: number; raffleIncome: number; raffleCosts: number; raffleBalance: number; communityIncome: number;
 }
+/** Sem papel na equipe, a API não envia a parte da comunidade nem os totais. */
+export type CashReport = { audience: 'staff'; months: CashMonth[]; total: CashMonth }
+  | { audience: 'member'; months: Omit<CashMonth, 'income' | 'communityIncome'>[] };
 export interface CashConfig { baseValue: number; rafflePercent: number; communityPercent: number; pixKey: string | null; pixHolder: string | null }

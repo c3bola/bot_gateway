@@ -2,11 +2,12 @@ import { Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { ActionType, TelegramUser } from '../../core/api/types';
 import { CommandCall, CommandHandler, registerAction } from '../../core/telegram/commands';
+import { commonValues, sendResponse } from '../../core/telegram/customCommands';
 import { esc, formatDateTime, fullName, mention, mentionUser, messageLink } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, editHtml, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
-import { detailsLink, fillTemplate, lift, LogDetails, punish } from './moderation.actions';
+import { detailsLink, fillTemplate, lift, LogDetails, punish, warnResponse } from './moderation.actions';
 import { isChatAdmin, memberStatus } from './permissions';
 
 const DEFAULT_REASON = 'Violação das regras do grupo';
@@ -34,9 +35,9 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     const target = targetOf(call);
     if (!target) return replyHtml(ctx, `❌ Por favor, responda à mensagem do usuário que deseja ${verb}.`);
     const { user } = target;
-    if (user.id === ctx.botInfo.id || isChatAdmin(await memberStatus(ctx.telegram, group.chatId, user.id))) {
-      return replyHtml(ctx, '❌ Não é possível punir administradores do grupo.');
-    }
+    const status = await memberStatus(ctx.telegram, group.chatId, user.id);
+    if (status === 'unknown') return replyHtml(ctx, '⏳ O Telegram não respondeu quem é esta pessoa no grupo. Tente novamente em instantes.');
+    if (user.id === ctx.botInfo.id || isChatAdmin(status)) return replyHtml(ctx, '❌ Não é possível punir administradores do grupo.');
     const { hours, reason } = type === 'warn' ? { hours: undefined, reason: target.rest } : parseDuration(target.rest);
     const original = repliedMessage(call.message);
     const details: LogDetails = {
@@ -52,11 +53,13 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     const name = mention(user.id, fullName(user));
     const banLog = result.log ? `\nConfira detalhes da bananada <a href="${messageLink(result.log.chatId, result.log.messageId)}">aqui</a>` : '';
     const banText = fillTemplate(group.config.messages.ban || '🚫 {{username}} foi banido.', { username: name, reason: esc(result.action.reason) }) + banLog;
+    if (type === 'warn' && result.escalation?.type !== 'ban') {
+      const response = await warnResponse(runtime, group, { username: name, warns: result.warnCount, limit: result.warnLimit, reason: esc(result.action.reason) },
+        (result.escalation ? '\n🔇 Esta foi a última advertência: a pessoa foi silenciada.' : '') + detailsLink(result.log), commonValues(ctx, call.context));
+      return sendResponse(ctx.telegram, group.chatId, response, { threadId: threadOf(call.message) });
+    }
     const text = type === 'ban' || result.escalation?.type === 'ban' ? banText
-      : type === 'mute'
-        ? `🔇 ${name} foi silenciado ${result.action.expiresAt ? `até ${formatDateTime(result.action.expiresAt)}` : 'por tempo indeterminado'}.\nMotivo: ${esc(result.action.reason)}${detailsLink(result.log)}`
-        : fillTemplate(group.config.messages.warn, { username: name, warns: result.warnCount, limit: result.warnLimit, reason: esc(result.action.reason) })
-          + (result.escalation ? '\n🔇 Esta foi a última advertência: a pessoa foi silenciada.' : '') + detailsLink(result.log);
+      : `🔇 ${name} foi silenciado ${result.action.expiresAt ? `até ${formatDateTime(result.action.expiresAt)}` : 'por tempo indeterminado'}.\nMotivo: ${esc(result.action.reason)}${detailsLink(result.log)}`;
     await ctx.telegram.sendMessage(group.chatId, text, sendExtra({ threadId: threadOf(call.message) }));
   };
 
@@ -70,7 +73,8 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     if (failed.length) return replyHtml(ctx, '❌ O Telegram recusou a operação. Verifique se tenho permissões adequadas.');
     const name = mention(target.user.id, fullName(target.user));
     await sendLog(ctx.telegram, runtime, 'liberacao',
-      `${type === 'ban' ? '#UNBAN' : '#UNMUTE'} 🔓\n\n<b>👤 Usuário:</b> ${name}\n<b>🆔 ID:</b> <code>${target.user.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>👮 Por:</b> ${mentionUser(toUser(ctx.from!))}`);
+      `${type === 'ban' ? '#UNBAN' : '#UNMUTE'} 🔓\n\n<b>👤 Usuário:</b> ${name}\n<b>🆔 ID:</b> <code>${target.user.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>👮 Por:</b> ${mentionUser(toUser(ctx.from!))}`,
+      undefined, { outcome: 'reverted', chatId: group.chatId, actorId: ctx.from!.id, targetId: target.user.id });
     await replyHtml(ctx, `✅ <b>${done}</b>\n\n👤 <b>Usuário:</b> ${name}\n📋 <b>Grupo:</b> ${esc(group.name)}\n👮 <b>Por:</b> ${mentionUser(toUser(ctx.from!))}`);
   };
 
@@ -86,7 +90,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
 export const extractLinks = (text: string): string[] => [...new Set(text.match(/https?:\/\/\S+|t\.me\/\S+|@[a-zA-Z0-9_]{5,}/gi) ?? [])];
 
 export function registerModerationButtons(bot: Telegraf, runtime: BotRuntime): void {
-  registerAction(bot, runtime, /^unban_(\d+)_(-?\d+)$/, 'admin', async (ctx, [, user, chat]) => {
+  registerAction(bot, runtime, /^unban_(\d+)_(-?\d+)$/, { command: 'unban', chatId: (match) => Number(match[2]) || undefined }, async (ctx, [, user, chat]) => {
     const groups = await runtime.groups();
     const chatIds = Number(chat) ? [Number(chat)] : groups.map((group) => group.chatId);
     await runtime.revoke('ban', Number(user), ctx.from!.id, Number(chat) || undefined);

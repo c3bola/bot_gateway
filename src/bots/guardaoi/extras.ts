@@ -5,10 +5,15 @@ import { esc, fullName, mentionUser } from '../../core/telegram/html';
 import { IncomingMessage, repliedMessage, replyHtml, threadOf, toUser } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
 
+/** Todas as `#palavras` da mensagem, na ordem. Uma hashtag qualquer antes do atalho não impede a resposta. */
+export const hashtags = (text: string): string[] => [...text.matchAll(/#([\p{L}\p{N}_-]+)/gu)].map((match) => match[1].toLowerCase());
+
 /** Responde à primeira `#palavra` cadastrada. Se a mensagem for uma resposta, o extra vai para quem foi respondido. */
 export async function answerExtra(ctx: Context, runtime: BotRuntime, message: IncomingMessage): Promise<void> {
-  const keyword = /#([\p{L}\p{N}_-]+)/u.exec(message.text ?? message.caption ?? '')?.[1]?.toLowerCase();
-  const extra = keyword && (await runtime.extras()).find((item) => item.keyword === keyword);
+  const keywords = hashtags(message.text ?? message.caption ?? '');
+  if (!keywords.length) return;
+  const extras = new Map((await runtime.extras()).map((item) => [item.keyword, item]));
+  const extra = keywords.map((keyword) => extras.get(keyword)).find(Boolean);
   if (!extra) return;
   const replied = repliedMessage(message);
   const person = toUser(replied?.from ?? message.from!);

@@ -10,9 +10,11 @@ import { scheduler } from './ConcurrencyScheduler';
 import { IdempotencyManager } from './IdempotencyManager';
 import { sameSecret } from './internalAuth';
 import { Schedule } from './jobs/schedule';
-import { botRepository } from './repositories/BotRepository';
+import { ActiveBot, botRepository } from './repositories/BotRepository';
 import { registerLifecycle } from './telegram/lifecycle';
 import { reportError } from './telegram/logs';
+import { presenceSchedules } from './telegram/presence';
+import { registerWebhook } from './telegram/webhook';
 
 export type BotKind = 'fortme' | 'guardaoi' | 'sorteio';
 export type BotRuntimeStatus = 'online' | 'maintenance' | 'offline';
@@ -22,6 +24,8 @@ const KIND_BY_CATEGORY: Record<string, BotKind> = { 'Engajamento': 'fortme', 'Mo
 /** O IO Guard é o ambiente de testes do GuardaOi, com dados e comandos próprios. */
 const KIND_BY_ID: Record<string, BotKind> = { ioguard: 'guardaoi' };
 const SETUP: Record<BotKind, (bot: Telegraf, runtime: BotRuntime) => Schedule[]> = { fortme: setupFortme, guardaoi: setupGuardaoi, sorteio: setupSorteio };
+
+const kindOf = ({ id_bot, category, fk_id_source_bot }: ActiveBot): BotKind | undefined => KIND_BY_ID[fk_id_source_bot ?? id_bot] ?? KIND_BY_CATEGORY[category];
 
 export class BotRegistry {
   private readonly bots = new Map<string, RunningBot>();
@@ -35,8 +39,26 @@ export class BotRegistry {
     return [...this.bots.values()];
   }
 
+  /** Originais primeiro: uma cópia só assume o que foi aberto por ela. */
   ofKind(kind: BotKind): RunningBot[] {
-    return [...this.bots.values()].filter((bot) => bot.kind === kind && bot.status !== 'offline');
+    return [...this.bots.values()].filter((bot) => bot.kind === kind && bot.status !== 'offline')
+      .sort((a, b) => Number(a.runtime.isCopy) - Number(b.runtime.isCopy));
+  }
+
+  /** Bot que abriu o atendimento ou publicou o sorteio; sem registro, o original daquele tipo. */
+  owner(kind: BotKind, botId?: string | null): RunningBot | undefined {
+    const bot = botId ? this.bots.get(botId) : undefined;
+    return bot?.kind === kind && bot.status !== 'offline' ? bot : this.ofKind(kind)[0];
+  }
+
+  /** Liga um bot sem reiniciar o gateway. Só entra em operação se o Telegram aceitar o webhook. */
+  async start(id: string): Promise<void> {
+    const record = await botRepository.find(id);
+    const kind = record && kindOf(record);
+    if (!record || !kind) throw new Error('Este bot não tem implementação no gateway.');
+    await registerWebhook(id, record.bot_token);
+    if (this.bots.has(id)) this.setStatus(id, 'online');
+    else this.add(record, kind);
   }
 
   setStatus(botId: string, status: BotRuntimeStatus): void {
@@ -48,34 +70,43 @@ export class BotRegistry {
   }
 
   async loadAndConfigureRoutes(fastify: FastifyInstance): Promise<void> {
-    for (const { id_bot, bot_token, category } of await botRepository.getActiveBots()) {
-      const kind = KIND_BY_ID[id_bot] ?? KIND_BY_CATEGORY[category];
+    for (const record of await botRepository.getActiveBots()) {
+      const kind = kindOf(record);
       if (!kind) {
-        console.warn(`[BotRegistry] ${id_bot} ignorado: a categoria "${category}" ainda não tem bot no gateway.`);
+        console.warn(`[BotRegistry] ${record.id_bot} ignorado: a categoria "${record.category}" ainda não tem bot no gateway.`);
         continue;
       }
-      this.add(fastify, id_bot, bot_token, kind);
+      this.add(record, kind);
     }
+    this.registerRoute(fastify);
   }
 
   async stop(): Promise<void> {
     await Promise.all(this.schedules.map((schedule) => schedule.stop()));
   }
 
-  private add(fastify: FastifyInstance, id: string, token: string, kind: BotKind): void {
+  private add({ id_bot: id, bot_token: token, fk_id_source_bot: source }: ActiveBot, kind: BotKind): void {
     const telegraf = new Telegraf(token, { telegram: { apiRoot: config.TELEGRAM_API_ROOT, webhookReply: false } });
-    const runtime = new BotRuntime(id);
+    const runtime = new BotRuntime(id, Boolean(source));
     telegraf.catch((error, ctx) => reportError(telegraf, runtime, error, { updateType: ctx.updateType, chatId: ctx.chat?.id, userId: ctx.from?.id }));
     registerLifecycle(telegraf, runtime);
-    this.schedules.push(...SETUP[kind](telegraf, runtime));
+    this.schedules.push(...SETUP[kind](telegraf, runtime), ...presenceSchedules(telegraf.telegram, runtime));
     this.bots.set(id, { id, kind, telegraf, runtime, status: 'online' });
 
-    fastify.post(`/webhook/${id}`, async (request: FastifyRequest<{ Body: Update }>, reply: FastifyReply) => {
+    console.log(`[BotRegistry] /webhook/${id} ativo (${kind}).`);
+  }
+
+  /** Uma rota só para todos os bots: os que entram depois da inicialização também são atendidos. */
+  private registerRoute(fastify: FastifyInstance): void {
+    fastify.post('/webhook/:botId', async (request: FastifyRequest<{ Params: { botId: string }; Body: Update }>, reply: FastifyReply) => {
       if (config.TELEGRAM_WEBHOOK_SECRET
         && !sameSecret(String(request.headers['x-telegram-bot-api-secret-token'] ?? ''), config.TELEGRAM_WEBHOOK_SECRET)) {
         return reply.status(401).send({ ok: false });
       }
-      if (this.bots.get(id)?.status === 'offline') return { ok: true, note: 'bot_offline' };
+      const bot = this.bots.get(request.params.botId);
+      if (!bot) return reply.status(404).send({ ok: false });
+      const { id, telegraf } = bot;
+      if (bot.status === 'offline') return { ok: true, note: 'bot_offline' };
       const update = request.body;
       if (!scheduler.hasCapacity(id)) {
         console.warn(`[BotRegistry] Sobrecarga: fila cheia para ${id}, pedindo retry ao Telegram.`);
@@ -89,6 +120,5 @@ export class BotRegistry {
       // 200 imediato: o Telegram reenviaria o update enquanto o bot trabalha.
       return { ok: true };
     });
-    console.log(`[BotRegistry] /webhook/${id} ativo (${kind}).`);
   }
 }

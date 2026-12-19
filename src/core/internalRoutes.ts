@@ -10,6 +10,8 @@ import { CacheScope } from './api/runtime';
 import { Giveaway, Subscriber, Ticket } from './api/types';
 import { BotRegistry, BotRuntimeStatus, RunningBot } from './BotRegistry';
 import { requireGatewaySecret } from './internalAuth';
+import { testLog } from './telegram/logs';
+import { reconcilePresence } from './telegram/presence';
 
 interface InvalidateBody {
   botId?: string;
@@ -54,6 +56,26 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       return { ok: true };
     });
 
+    routes.post<{ Params: { botId: string }; Body: { chatId?: number } }>('/internal/bots/:botId/presence', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      return bot ? reconcilePresence(bot.telegraf.telegram, bot.runtime, request.body?.chatId) : unavailable(reply, request.params.botId);
+    });
+
+    routes.post<{ Params: { botId: string } }>('/internal/bots/:botId/start', async (request, reply) => {
+      try {
+        await bots.start(request.params.botId);
+        return { ok: true };
+      } catch (error) {
+        request.log.warn(error, 'Bot não iniciado');
+        return reply.status(502).send({ message: `O bot não foi ativado: ${error instanceof Error ? error.message : 'falha desconhecida'}` });
+      }
+    });
+
+    routes.post<{ Params: { botId: string }; Body: { purpose: string } }>('/internal/bots/:botId/log-test', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      return bot ? testLog(bot.telegraf.telegram, bot.runtime, request.body.purpose) : unavailable(reply, request.params.botId);
+    });
+
     routes.post<{ Params: { botId: string }; Body: ModerationOrder }>('/internal/bots/:botId/moderate', async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot?.kind === 'guardaoi' ? applyModeration(bot.telegraf.telegram, bot.runtime, request.body) : unavailable(reply, request.params.botId);
@@ -67,21 +89,21 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     });
 
     routes.post<{ Body: { ticket: Ticket } }>('/internal/tickets/close', async (request, reply) => {
-      const bot = bots.ofKind('guardaoi')[0];
+      const bot = bots.owner('guardaoi', request.body.ticket.botId);
       if (!bot) return unavailable(reply, 'de moderação');
       await closeTicketFromPanel(bot.telegraf.telegram, bot.runtime, request.body.ticket);
       return { ok: true };
     });
 
     routes.post<{ Body: { ticket: Ticket; text: string; author: string } }>('/internal/tickets/reply', async (request, reply) => {
-      const bot = bots.ofKind('guardaoi')[0];
+      const bot = bots.owner('guardaoi', request.body.ticket.botId);
       if (!bot) return unavailable(reply, 'de moderação');
       await replyTicketFromPanel(bot.telegraf.telegram, request.body.ticket, request.body.text, request.body.author);
       return { ok: true };
     });
 
     const withRaffleBot = (path: string, run: (bot: RunningBot, body: any) => Promise<unknown>) => routes.post(path, async (request, reply) => {
-      const bot = bots.ofKind('sorteio')[0];
+      const bot = bots.owner('sorteio', (request.body as { giveaway?: Giveaway }).giveaway?.botId);
       return bot ? run(bot, request.body) : unavailable(reply, 'de sorteios');
     });
     withRaffleBot('/internal/giveaways/publish', async ({ telegraf, runtime }, { giveaway }: { giveaway: Giveaway }) => {
