@@ -16,7 +16,8 @@ export async function handleJoin(telegram: Telegram, runtime: BotRuntime, group:
   if (isChatAdmin(await memberStatus(telegram, group.chatId, user.id))) return;
 
   const { actions } = await runtime.moderationStatus(user.id);
-  const ban = actions.find((action) => action.type === 'ban');
+  // O banimento votado pelo Clubinho vale só no grupo onde aconteceu.
+  const ban = actions.find((action) => action.type === 'ban' && (action.source !== 'vip-vote' || action.groupId === group.id));
   if (ban) return repeatBan(telegram, runtime, group, user, ban);
 
   const script = detectScript(fullName(user), group.config.autoDetection);
@@ -30,6 +31,8 @@ export async function handleJoin(telegram: Telegram, runtime: BotRuntime, group:
   const mute = actions.find((action) => action.type === 'mute' && action.source !== 'rules' && (!action.groupId || action.groupId === group.id));
   const isFree = member.rulesAccepted && !mute && script === null;
   if (mute) await enforce(telegram, mute, user.id, [group.chatId]);
+  // Sair e voltar não desfaz o silêncio de uma votação aberta: a restrição continua no Telegram.
+  else if (member.isMutedManually) return;
   else if (isFree) await release(telegram, group.chatId, user.id).catch(() => undefined);
   else if (!script) await restrict(telegram, group.chatId, user.id, group.config.permissions.newMembers).catch(() => undefined);
 

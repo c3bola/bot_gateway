@@ -30,7 +30,7 @@ const check = (value: boolean): string => value ? '✅' : '☑️';
 const back = (data: string): InlineKeyboardButton[] => [button('⬅️ Voltar', data)];
 const main = (): Page => ({
   html: '⚙️ <b>Configuração do Bot</b>\n\nEscolha uma opção:',
-  rows: [[button('👑 Super administrador', 'cfg_admins')], [button('🤝 Parceiros', 'cfg_partners')], [button('👥 Grupos', 'cfg_groups')]],
+  rows: [[button('👑 Super administrador', 'cfg_admins')], [button('👥 Grupos', 'cfg_groups')]],
 });
 
 export const shiftTime = (time: string, minutes: number): string => {
@@ -200,28 +200,6 @@ export function registerConfigMenu(bot: Telegraf, runtime: BotRuntime): void {
     await show(ctx, {
       html: groups.length ? '📋 <b>Grupos Registrados</b>\n\nSelecione um grupo:' : '📋 Nenhum grupo registrado. Use /registergroup dentro do grupo.',
       rows: [...groups.slice(0, 50).map((group) => [button(group.name, `cfg:${group.chatId}:home`)]), back('cfg_main')],
-    });
-  });
-
-  const showPartners = async (ctx: Context) => {
-    const partners = await runtime.partners();
-    await show(ctx, {
-      html: partners.length ? '🤝 <b>Parceiros</b>\n\nSelecione um parceiro:' : '🤝 Nenhum parceiro cadastrado. Use /addpartner respondendo à pessoa no grupo.',
-      rows: [...partners.slice(0, 50).map((partner) => [button(partner.name, `cfg_partner_${partner.id}`)]), back('cfg_main')],
-    });
-  };
-  registerAction(bot, runtime, /^cfg_partners$/, 'admin', showPartners);
-  registerAction(bot, runtime, /^cfg_partner_(\d+)(_remove|_confirm)?$/, 'admin', async (ctx, [, id, action]) => {
-    const partner = (await runtime.partners()).find((item) => item.id === Number(id));
-    if (!partner) return showPartners(ctx);
-    if (action === '_confirm' && partner.user.telegramId) {
-      await runtime.removePartner(partner.user.telegramId);
-      await logConfig(ctx, runtime, 'Parceiros', `➖ Parceiro removido: ${esc(partner.name)}`);
-      return showPartners(ctx);
-    }
-    await show(ctx, {
-      html: `🤝 <b>${esc(partner.name)}</b>\n\n👤 ${mentionPerson(partner.user)}\n📝 ${esc(partner.description ?? '-')}\n📊 Posts em 30 dias: ${partner.posts}\n🔗 ${partner.inviteLink ?? 'Sem link'}${action ? '\n\n⚠️ <b>Remover este parceiro?</b>' : ''}`,
-      rows: [action ? [button('✅ Sim, remover', `cfg_partner_${id}_confirm`), button('❌ Cancelar', `cfg_partner_${id}`)] : [button('🗑️ Remover', `cfg_partner_${id}_remove`)], back('cfg_partners')],
     });
   });
 

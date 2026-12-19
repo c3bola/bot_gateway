@@ -2,7 +2,7 @@ import { Context, Telegram } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { BlacklistEntry, Community, DetectionScript, ModerationConfig, TelegramUser } from '../../core/api/types';
 import { cached } from '../../core/cache';
-import { esc, formatDateTime, fullName, mentionUser, messageLink } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { deleteQuietly, IncomingMessage, toUser } from '../../core/telegram/message';
 import { punish } from './moderation.actions';
@@ -94,17 +94,4 @@ export async function scheduleMediaRemoval(runtime: BotRuntime, group: Community
   if (status && (message.animation || message.sticker)) {
     await runtime.scheduleDeletion(group.chatId, message.message_id, Math.max(1, time) * 60, 'gif', message.from?.id);
   }
-}
-
-/** `#parceiro` numa mídia enviada por parceiro fixa a mensagem e conta a divulgação. */
-export async function handlePartnerPost(ctx: Context, runtime: BotRuntime, group: Community, message: IncomingMessage): Promise<void> {
-  const hasMedia = message.photo ?? message.video ?? message.animation ?? message.document;
-  if (!hasMedia || !/#parceir[oa]\b/i.test(message.caption ?? '')) return;
-  const post = await runtime.recordPartnerPost(message.from!.id, group.chatId, message.message_id);
-  if (!post) return;
-  await ctx.telegram.pinChatMessage(group.chatId, message.message_id, { disable_notification: true }).catch(() => undefined);
-  await sendLog(ctx.telegram, runtime, 'divulgacao',
-    `#PARCEIRO 📌 <b>Post de Parceiro Fixado</b>\n\n<b>👤 Parceiro:</b> ${esc(post.partner.name)}\n<b>🆔 ID:</b> <code>${message.from!.id}</code>\n<b>💬 Grupo:</b> ${esc(group.name)}\n`
-    + `<b>📊 Posts hoje:</b> ${post.postsToday}\n<b>📝 Legenda:</b> ${esc(message.caption!.slice(0, 200))}\n<b>🔗 Link:</b> <a href="${messageLink(group.chatId, message.message_id)}">Ver mensagem</a>\n<b>📅 Data:</b> ${formatDateTime(new Date())}`,
-    undefined, { outcome: 'applied', chatId: group.chatId, actorId: message.from!.id });
 }

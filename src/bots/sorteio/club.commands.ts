@@ -1,5 +1,5 @@
 import { BotRuntime } from '../../core/api/runtime';
-import { CashConfig, CashMonth, CashReport } from '../../core/api/types';
+import { CashConfig, CashMonth, CashReport, ClubPlan } from '../../core/api/types';
 import { MAX_TITLE, titleSummary } from '../../core/telegram/clubTitle';
 import { CommandHandler } from '../../core/telegram/commands';
 import { commonValues, sendResponse } from '../../core/telegram/customCommands';
@@ -19,16 +19,19 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
     assinatura: async (ctx, { context }) => {
       if (!await requirePrivate(ctx)) return;
       const subscriber = context.isSubscriber ? (await runtime.subscribers()).find((item) => item.telegramId === ctx.from!.id) : null;
+      const rights = subscriber && await runtime.clubRights(ctx.from!.id);
       if (!subscriber) return replyHtml(ctx, '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.');
-      await replyHtml(ctx, `📋 <b>Sua Assinatura</b>\n\n✅ <b>Status:</b> Ativa\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n⏰ <b>Dias restantes:</b> ${daysLeft(subscriber.expiresAt)}\n💰 <b>Valor mensal:</b> ${formatMoney(subscriber.monthlyAmount)}${subscriber.customTag ? `\n🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : ''}`);
+      await replyHtml(ctx, `📋 <b>Sua Assinatura</b>\n\n✅ <b>Status:</b> Ativa\n${rights ? `📦 <b>Plano:</b> ${esc(rights.planName)}\n` : ''}📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n⏰ <b>Dias restantes:</b> ${daysLeft(subscriber.expiresAt)}\n💰 <b>Valor mensal:</b> ${formatMoney(subscriber.monthlyAmount)}${subscriber.customTag ? `\n🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : ''}`
+        + (rights?.group.limit ? `\n📣 <b>Divulgações nos grupos:</b> ${rights.group.available} de ${rights.group.limit}` : '')
+        + (rights?.channel.limit ? `\n📰 <b>No canal de notícias:</b> ${rights.channel.available} de ${rights.channel.limit}` : ''));
     },
 
     pix: async (ctx) => {
       if (ctx.chat!.type !== 'private') return replyHtml(ctx, '💰 Use /pix no privado para receber as informações de pagamento!', keyboard([[{ text: '💬 Abrir privado', url: `https://t.me/${ctx.me}` }]]));
-      const config = await runtime.cashConfig();
+      const [config, plans] = await Promise.all([runtime.cashConfig(), runtime.clubPlans()]);
       if (!config.pixKey) return replyHtml(ctx, '⚠️ A chave PIX ainda não foi cadastrada. Fale com um administrador.');
       const months = [3, 6, 12].map((count) => `• ${count} meses = ${formatMoney(count * config.baseValue)}`).join('\n');
-      await replyHtml(ctx, `💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> ${formatMoney(config.baseValue)}/mês\n✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n`
+      await replyHtml(ctx, `💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> ${formatMoney(config.baseValue)}/mês\n${planLines(plans)}✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n`
         + `📅 <b>Pagamento antecipado:</b>\nVocê pode pagar quantos meses quiser:\n${months}\n\n🔑 <b>Chave PIX:</b>\n<code>${esc(config.pixKey)}</code>\n<i>(Toque para copiar)</i>${config.pixHolder ? `\n👤 <b>Titular:</b> ${esc(config.pixHolder)}` : ''}\n\n`
         + '📝 <b>Após o pagamento:</b>\n1️⃣ Tire um print do comprovante\n2️⃣ Envie para um administrador\n3️⃣ Aguarde a confirmação da sua assinatura\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento');
     },
@@ -63,6 +66,14 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       await replyHtml(ctx, `✅ <b>Tag definida!</b>\n\n🏷️ <b>Sua tag:</b> ${esc(args)}\n\n${titleSummary(result)}`);
     },
   };
+}
+
+/** Planos com preço definido, quando há mais de um para escolher. */
+function planLines(plans: ClubPlan[]): string {
+  const priced = plans.filter((plan) => plan.monthlyPrice !== null);
+  if (priced.length < 2) return '';
+  const extras = (plan: ClubPlan) => [plan.groupQuota && `${plan.groupQuota} divulgações nos grupos`, plan.channelQuota && `${plan.channelQuota} no canal de notícias`].filter(Boolean).join(' e ');
+  return `\n📦 <b>Planos</b>\n${priced.map((plan) => `• ${esc(plan.name)}: ${formatMoney(plan.monthlyPrice!)}/mês${extras(plan) ? ` (${extras(plan)})` : ''}`).join('\n')}\n\n`;
 }
 
 /** Só a equipe recebe da API a parte da comunidade e o total: para os demais esses valores nem chegam ao texto. */

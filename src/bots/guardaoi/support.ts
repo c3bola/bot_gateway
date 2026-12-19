@@ -8,12 +8,14 @@ import { release } from './permissions';
 
 const TYPES: Record<string, string> = {
   denuncia: '📢 Denúncia', reclamacao: '😡 Reclamação', elogio: '😊 Elogio', sugestao: '💡 Sugestão',
-  parceria: '🎮 Streamer (Parceiro)', duvida: '❓ Dúvida', adms: '👤 Falar com adm',
+  duvida: '❓ Dúvida', adms: '👤 Falar com adm',
 };
+/** Aberto pelo bot quando uma divulgação no canal é recusada; não aparece no menu. */
+const LABELS: Record<string, string> = { ...TYPES, divulgacao: '📰 Divulgação' };
 const LINK_HOURS = 24;
 
 const tag = (ticket: Pick<Ticket, 'id'>): string => `#${ticket.id.toUpperCase()}`;
-const label = (ticket: Ticket): string => TYPES[ticket.type] ?? esc(ticket.typeName);
+const label = (ticket: Ticket): string => LABELS[ticket.type] ?? esc(ticket.typeName);
 const ticketIdIn = (text: string): string | undefined => /\b([a-f0-9]{8})\b/i.exec(text)?.[1]?.toLowerCase();
 
 const menu = () => {

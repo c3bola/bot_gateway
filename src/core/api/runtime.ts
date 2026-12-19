@@ -1,8 +1,8 @@
 import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
-  ActionOutcome, ActionRecord, ActionType, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, Community, CommunityPatch,
-  Extra, Giveaway, MembershipReport, MemberState, NewAction, Partner, Person, Payment, PresenceReport, Subscriber, TelegramChat, TelegramUser, Ticket,
+  ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubRights, Community, CommunityPatch,
+  Extra, Giveaway, MembershipReport, MemberState, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
 const query = (values: Record<string, string | number | undefined>): string => {
@@ -175,7 +175,7 @@ export class BotRuntime {
     return this.call('POST', '/cleanup/due');
   }
 
-  // ---- Respostas rápidas, parceiros e atendimento ----
+  // ---- Respostas rápidas e atendimento ----
   extras(): Promise<Extra[]> {
     return cached(this.key('extras'), 300, () => this.call('GET', '/extras'));
   }
@@ -186,23 +186,6 @@ export class BotRuntime {
 
   deleteExtra(keyword: string): Promise<void> {
     return this.change('extras', 'DELETE', `/extras/${encodeURIComponent(keyword)}`);
-  }
-
-  partners(): Promise<Partner[]> {
-    return this.call('GET', '/partners');
-  }
-
-  savePartner(user: TelegramUser, partner: { name: string; description?: string; inviteLink?: string }): Promise<Partner> {
-    return this.call('POST', '/partners', { user, ...partner });
-  }
-
-  removePartner(telegramUserId: number): Promise<void> {
-    return this.call('DELETE', `/partners/${telegramUserId}`);
-  }
-
-  /** Nulo quando a pessoa não é parceira. */
-  recordPartnerPost(userId: number, chatId: number, messageId: number): Promise<{ partner: Partner; postsToday: number } | null> {
-    return orNull(this.call('POST', '/partner-posts', { userId, chatId, messageId }));
   }
 
   openTicket(user: TelegramUser, type: string): Promise<{ created: boolean; ticket: Ticket; channel: Channel | null }> {
@@ -288,6 +271,82 @@ export class BotRuntime {
 
   saveClubTag(userId: number, tag: string): Promise<Subscriber> {
     return this.call('PUT', '/subscriptions/tag', { userId, tag });
+  }
+
+  clubPlans(): Promise<ClubPlan[]> {
+    return this.call('GET', '/club/plans');
+  }
+
+  /** Nulo para quem não tem assinatura vigente. */
+  async clubRights(telegramUserId: number): Promise<ClubRights | null> {
+    return (await orNull(this.call<{ rights: ClubRights | null }>('GET', `/club/rights/${telegramUserId}`)))?.rights ?? null;
+  }
+
+  // ---- Divulgações ----
+  reserveGroupPromotion(input: { user: TelegramUser; chatId: number; messageId: number; caption: string }): Promise<ReserveResult> {
+    return this.call('POST', '/promotions/group', input);
+  }
+
+  reserveChannelPromotion(input: {
+    user: TelegramUser; chatId: number; messageId: number; caption: string; fileId: string; captionEntities: object[];
+  }): Promise<ReserveResult> {
+    return this.call('POST', '/promotions/channel', input);
+  }
+
+  reviewPromotion(id: string, review: { chatId: number; threadId: number | null; messageId: number }): Promise<Promotion> {
+    return this.call('PUT', `/promotions/${id}/review`, review);
+  }
+
+  finishPromotion(id: string, input: {
+    result: 'consumed' | 'failed' | 'uncertain'; chatId?: number; messageId?: number; reason?: string | null; checkedBy?: number;
+  }): Promise<Promotion> {
+    return this.call('POST', `/promotions/${id}/finish`, input);
+  }
+
+  approvePromotion(id: string, reviewerId: number): Promise<{ eligible: boolean; promotion: Promotion }> {
+    return this.call('POST', `/promotions/${id}/approve`, { reviewerId });
+  }
+
+  rejectPromotion(id: string, reviewerId: number, reason: string): Promise<{ promotion: Promotion; ticketId: string; ticketCreated: boolean }> {
+    return this.call('POST', `/promotions/${id}/reject`, { reviewerId, reason });
+  }
+
+  duePromotions(): Promise<{ pins: Promotion[]; uncertain: Promotion[]; expired: Promotion[] }> {
+    return this.call('POST', '/promotions/due');
+  }
+
+  // ---- Votação de banimento ----
+  createBanVote(input: { author: TelegramUser; target: TelegramUser; chatId: number; messageId: number; text: string | null }): Promise<{ vote: BanVote; voterIds: number[] }> {
+    return this.call('POST', '/ban-votes', input);
+  }
+
+  updateBanVote(id: string, changes: {
+    topic?: { chatId: number; threadId: number | null; messageId: number }; restricted?: boolean; priorPermissions?: object | null; open?: boolean;
+    notices?: { telegramUserId: number; messageId?: number; error?: string }[];
+  }): Promise<BanVote> {
+    return this.call('PATCH', `/ban-votes/${id}`, changes);
+  }
+
+  voteForBan(id: string, user: TelegramUser): Promise<{ counted: boolean; isReady: boolean; vote: BanVote }> {
+    return this.call('POST', `/ban-votes/${id}/ballots`, { user });
+  }
+
+  executeBanVote(id: string, presentIds: number[]): Promise<{ execute: boolean; vote: BanVote }> {
+    return this.call('POST', `/ban-votes/${id}/execute`, { presentIds });
+  }
+
+  closeBanVote(id: string, outcome: {
+    status: 'approved' | 'failed' | 'expired' | 'vetoed' | 'cancelled'; reason?: string; actionId?: string; moderatorId?: number;
+  }): Promise<BanVote> {
+    return this.call('POST', `/ban-votes/${id}/close`, outcome);
+  }
+
+  banVoteRestored(id: string): Promise<void> {
+    return this.call('POST', `/ban-votes/${id}/restored`);
+  }
+
+  dueBanVotes(): Promise<{ step: 'abort' | 'execute' | 'expire' | 'disable' | 'restore'; vote: BanVote }[]> {
+    return this.call('POST', '/ban-votes/due');
   }
 
   /** Resposta de um comando com o texto do grupo, do painel ou nativo. Os valores já vão escapados. */

@@ -9,7 +9,12 @@ import { requireGroup } from './groups';
 
 export function groupCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    help: async (ctx, { context }) => replyHtml(ctx, await helpText(runtime, context.role, groupIdOf(ctx))),
+    help: async (ctx, { context }) => {
+      const chatId = groupIdOf(ctx);
+      const canVote = chatId && context.isSubscriber && !context.role && (await runtime.community(chatId))?.config.banVote.status;
+      await replyHtml(ctx, await helpText(runtime, context.role, chatId)
+        + (canVote ? '\n\n🗳️ <b>VOTAÇÃO DO CLUBINHO</b>\nResponda a uma mensagem com /ban para pedir que o Clubinho vote o banimento da pessoa.' : ''));
+    },
 
     myid: async (ctx) => {
       const user = toUser(ctx.from!);

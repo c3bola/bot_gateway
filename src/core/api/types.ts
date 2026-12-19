@@ -1,3 +1,4 @@
+import type { MessageEntity } from 'telegraf/types';
 import type { InlineKeyboardButton } from 'telegraf/types';
 
 /** Formatos de `/api/v1/bot-runtime` (contrato em fnbr-api/src/openapi, domínio bot-runtime). */
@@ -83,6 +84,7 @@ export interface ModerationConfig {
   messages: Record<'welcome' | 'welcomeNight' | 'leave' | 'warn' | 'ban' | 'open' | 'close', string>;
   welcome: { status: boolean; deletePrevious: boolean };
   nightMode: { status: boolean; start: string; end: string };
+  banVote: { status: boolean; minutes: number; votes: number };
   buttons: { text: string; url: string }[];
   topics: { id: number; name: string; status: 'open' | 'close' }[];
 }
@@ -114,7 +116,7 @@ export interface ActionRecord {
 export interface ActionOutcome { action: ActionRecord; warnCount: number; warnLimit: number; escalation: ActionRecord | null }
 export interface NewAction {
   type: ActionType; user: TelegramUser; chatId?: number; moderatorId?: number;
-  source: 'manual' | 'auto-warn' | 'auto-ban-blacklist' | 'auto-detection' | 'auto-ban-elsewhere' | 'rules'; reason?: string; durationHours?: number;
+  source: 'manual' | 'auto-warn' | 'auto-ban-blacklist' | 'auto-detection' | 'auto-ban-elsewhere' | 'rules' | 'vip-vote'; reason?: string; durationHours?: number;
 }
 export interface PresenceReport {
   source: 'event' | 'check'; at: string; presence?: 'present' | 'absent'; botStatus?: string | null; rights?: Record<string, boolean>;
@@ -133,7 +135,6 @@ export interface MemberState { userId: string; customTag: string | null; rulesAc
 export interface BlacklistEntry { kind: 'url' | 'word'; pattern: string; reason: string | null; groupId: string | null }
 export type MediaType = 'photo' | 'video' | 'animation' | 'sticker' | 'document' | 'audio' | 'voice';
 export interface Extra { keyword: string; text: string | null; mediaType: MediaType | null; telegramFileId: string | null }
-export interface Partner { id: number; user: Person; name: string; description: string | null; inviteLink: string | null; posts: number; createdAt: string }
 export interface Ticket {
   id: string; type: string; typeName: string; status: 'open' | 'in_progress' | 'closed'; user: Person; attendant: string | null; inviteLink: string | null;
   serviceChatId: number | null; serviceThreadId: number | null; serviceMessageId: number | null; createdAt: string; closedAt: string | null; botId?: string;
@@ -150,6 +151,28 @@ export interface Giveaway {
 export interface Subscriber {
   id: string; telegramId: number | null; name: string; username: string | null; subscriptionId: number; monthlyAmount: number;
   status: 'Ativo' | 'Expirando' | 'Inativo'; startedAt: string; expiresAt: string; customTag: string | null;
+}
+export interface QuotaBalance { limit: number; used: number; reserved: number; available: number }
+/** O que a pessoa pode fazer agora, já com o plano e as exceções dela. */
+export interface ClubRights {
+  subscriptionId: number; planId: number; planName: string; expiresAt: string; cycleStart: string; renewsAt: string;
+  benefits: Record<'acoesPromocionais' | 'tagCustomizada' | 'bypassSlowMode' | 'falarGrupoFechado' | 'opinarDecisoes' | 'divulgacao' | 'votarBan', boolean>;
+  group: QuotaBalance; channel: QuotaBalance;
+}
+export interface ClubPlan { id: number; name: string; isDefault: boolean; monthlyPrice: number | null; groupQuota: number; channelQuota: number; cycleDays: number }
+export interface Promotion {
+  id: string; kind: 'group' | 'channel'; status: string; user: Person; chatId: number; messageId: number; groupName: string | null; caption: string | null;
+  fileId: string | null; captionEntities: MessageEntity[]; reviewChatId: number | null; reviewThreadId: number | null; reviewMessageId: number | null;
+  decidedBy: string | null; reason: string | null; publishedChatId: number | null; publishedMessageId: number | null; expiresAt: string | null; createdAt: string;
+}
+export interface ReserveResult {
+  outcome: 'reserved' | 'duplicate' | 'not_official' | 'not_subscriber' | 'benefit_off' | 'not_in_plan' | 'no_balance'; promotionId: string | null; rights: ClubRights | null;
+}
+export interface BanVote {
+  id: string; status: 'opening' | 'open' | 'executing' | 'approved' | 'failed' | 'expired' | 'vetoed' | 'cancelled'; chatId: number; groupName: string;
+  author: Person; target: Person; messageId: number; text: string | null; required: number; count: number; voterIds: number[]; expiresAt: string;
+  restricted: boolean; priorPermissions: object | null; releasable: boolean; topicChatId: number | null; topicThreadId: number | null; topicMessageId: number | null;
+  closedBy: string | null; closeReason: string | null; notices: { telegramUserId: number; messageId: number }[];
 }
 export interface Payment { id: number; amount: number; months: number; startDate: string; endDate: string; paymentMethod: string; paidAt: string }
 export interface CashMonth {
