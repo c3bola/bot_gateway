@@ -45,7 +45,7 @@ describe('bots com a API', { skip }, () => {
     bots.guardaoi = harness.createBot('guardaoi', require('../dist/bots/guardaoi/guardaoi.entry.js').setupGuardaoi);
     bots.fortme = harness.createBot('fortme', require('../dist/bots/fortme/index.js').setupFortme);
     // Grupos e canais de execuções anteriores não podem entrar nas ações em massa.
-    await pool.query(`UPDATE community.tb_comunidade SET status = 'kicked'`);
+    await pool.query(`UPDATE community.tb_comunidade SET status = 'inactive'`);
     await pool.query('DELETE FROM bot_engine.tb_bot_channel');
     for (const [id, { runtime }] of Object.entries(bots)) {
       const { userId } = await runtime.context({ id: owner.id, firstName: owner.first_name });
@@ -84,7 +84,7 @@ describe('bots com a API', { skip }, () => {
       });
       assert.equal(giveaway.title, 'Skin & Emote');
       const [answer] = await tap(bots.sorteio, group, ana, `sortear_${giveaway.id}`);
-      assert.match(answer.payload.text, /Apenas administradores/);
+      assert.match(answer.payload.text, /não tem permissão/);
     });
 
     it('registra cada pessoa uma vez e junta os cliques em uma edição do contador', async () => {
@@ -107,7 +107,11 @@ describe('bots com a API', { skip }, () => {
       await bots.sorteio.runtime.registerPayment({ user: { id: ana.id, firstName: ana.first_name }, requestedBy: owner.id, months: 3, amount: 9, receiptFileId: `c${run}`, receiptUniqueId: `c${run}` });
       assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/assinatura')), /Dias restantes:<\/b> 90/);
       assert.match(texts(await say(bots.sorteio, chatOf(bia), bia, '/assinatura')), /não possui assinatura/);
-      assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/caixa')), /Caixa do Mês/);
+      // A parte da comunidade e o total só existem na resposta para a equipe.
+      const memberCash = texts(await say(bots.sorteio, chatOf(ana), ana, '/caixa'));
+      assert.match(memberCash, /Caixa de Sorteio/);
+      assert.doesNotMatch(memberCash, /Comunidade|Total/);
+      assert.match(texts(await say(bots.sorteio, chatOf(owner), owner, '/caixa')), /Caixa da Comunidade[\s\S]*Total arrecadado/);
       assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/caixa mes')), /Apenas administradores/);
       assert.match(texts(await say(bots.sorteio, chatOf(bia), bia, '/caixa')), /Clubinho/);
       assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/settag Pro Player')), /Tag definida/);
@@ -167,6 +171,21 @@ describe('bots com a API', { skip }, () => {
       assert.ok((await say(bot(), group, owner, `/unban ${ana.id}`)).some((call) => call.method === 'unbanChatMember'));
     });
 
+    it('não oferece desbanir nem mantém a punição quando o Telegram recusa', async () => {
+      harness.telegram.failures.push({ method: 'banChatMember', code: 400, description: 'Bad Request: not enough rights' });
+      const calls = await say(bot(), group, owner, '/ban spam', reply(ana));
+      const log = calls.find((call) => call.payload.chat_id === staff.id);
+      assert.match(textOf(log), /NÃO APLICADO/);
+      assert.equal(log.payload.reply_markup, undefined);
+      assert.match(texts(calls), /recusou a punição/);
+      assert.deepEqual((await bot().runtime.moderationStatus(ana.id)).actions, []);
+    });
+
+    it('confere o papel no grupo de origem ao usar um botão do log', async () => {
+      const [denied] = await tap(bot(), staff, bia, `ban_welcome_${ana.id}_${group.id}`);
+      assert.deepEqual([denied.method, /não tem permissão/.test(denied.payload.text)], ['answerCallbackQuery', true]);
+    });
+
     it('silencia e chega ao banimento pelo limite de avisos', async () => {
       assert.ok((await say(bot(), group, owner, '/mute 2h flood', reply(bia))).some((call) => call.method === 'restrictChatMember'));
       assert.ok((await say(bot(), group, owner, '/unmute', reply(bia))).some((call) => call.method === 'restrictChatMember'));
@@ -203,6 +222,7 @@ describe('bots com a API', { skip }, () => {
     it('responde extras cadastrados', async () => {
       await bot().runtime.saveExtra(`regra${run}`, { text: 'Leia as regras', mediaType: null, telegramFileId: null });
       assert.match(texts(await say(bot(), group, ana, `#regra${run}`)), /Leia as regras/);
+      assert.match(texts(await say(bot(), group, ana, `#bomdia gente, #REGRA${run}`)), /Leia as regras/, 'outra hashtag antes do atalho');
       assert.match(texts(await say(bot(), group, ana, '/extralist')), new RegExp(`regra${run}`));
       await bot().runtime.deleteExtra(`regra${run}`);
     });
@@ -239,6 +259,51 @@ describe('bots com a API', { skip }, () => {
     });
   });
 
+  describe('presença e políticas', () => {
+    const presenceIn = async (id) => (await pool.query(
+      `SELECT s.presence, s.presence_error FROM bot_engine.tb_comunidade_bot_setting s JOIN community.tb_comunidade c ON c.id_comunidade = s.fk_id_comunidade
+       WHERE s.fk_id_bot = $1 AND c.platform_id = $2`, [id, group.id])).rows[0];
+    const moved = (bot, status, date) => deliver(bot, { update_id: date, my_chat_member: {
+      chat: group, from: owner, date, old_chat_member: { status: 'member', user: { id: 1 } }, new_chat_member: { status, user: { id: 1 } } } });
+    const now = Math.floor(Date.now() / 1000);
+
+    it('a saída de um bot não afeta o outro, e um evento atrasado não a desfaz', async () => {
+      await bots.sorteio.runtime.context({ id: owner.id, firstName: 'Dona' }, { id: group.id, type: group.type, title: group.title });
+      await moved(bots.sorteio, 'kicked', now + 5);
+      assert.deepEqual([(await presenceIn('sorteio')).presence, (await presenceIn('guardaoi')).presence], ['absent', 'present']);
+      await moved(bots.sorteio, 'member', now - 600);
+      assert.equal((await presenceIn('sorteio')).presence, 'absent');
+      await moved(bots.sorteio, 'member', now + 10);
+      assert.equal((await presenceIn('sorteio')).presence, 'present');
+    });
+
+    it('uma falha do Telegram na conferência não vira saída', async () => {
+      const { reconcilePresence } = require('../dist/core/telegram/presence.js');
+      const check = () => reconcilePresence(bots.guardaoi.bot.telegram, bots.guardaoi.runtime, group.id);
+      harness.telegram.failures.push({ method: 'getChatMember', code: 500, description: 'Internal Server Error' });
+      assert.equal((await check()).failed, 1);
+      assert.deepEqual([(await presenceIn('guardaoi')).presence, /Internal/.test((await presenceIn('guardaoi')).presence_error)], ['present', true]);
+      harness.telegram.failures.push({ method: 'getChatMember', code: 403, description: 'Forbidden: bot was kicked from the supergroup chat' });
+      assert.equal((await check()).absent, 1);
+      assert.equal((await check()).present, 1);
+    });
+
+    it('avisa ou fica em silêncio conforme a política do grupo', async () => {
+      const policy = (text) => pool.query(
+        `INSERT INTO bot_engine.tb_group_policy (fk_id_bot, fk_id_comunidade, fk_id_command, is_allowed, block_message)
+         SELECT 'guardaoi', c.id_comunidade, k.id_command, FALSE, $2 FROM community.tb_comunidade c, bot_engine.tb_command k JOIN bot_engine.tb_module m ON m.id_module = k.fk_id_module
+         WHERE c.platform_id = $1 AND m.fk_id_bot = 'guardaoi' AND k.command_trigger = '/extralist'
+         ON CONFLICT ON CONSTRAINT uk_group_policy DO UPDATE SET block_message = EXCLUDED.block_message`, [group.id, text]);
+      await policy('Use no grupo <b>oficial</b>.');
+      assert.equal(texts(await say(bots.guardaoi, group, ana, '/extralist')), 'Use no grupo <b>oficial</b>.');
+      assert.equal((await say(bots.guardaoi, group, ana, '/extralist')).length, 0, 'não repete o aviso em seguida');
+      await policy(null);
+      assert.equal((await say(bots.guardaoi, group, bia, '/extralist')).length, 0);
+      assert.doesNotMatch(texts(await say(bots.guardaoi, group, ana, '/help')), /extralist/);
+      await pool.query('DELETE FROM bot_engine.tb_group_policy');
+    });
+  });
+
   describe('rotas internas', () => {
     let app;
     const post = (path, body, headers = { 'x-gateway-secret': 'segredo' }) => app.inject({ method: 'POST', url: path, payload: body, headers });
@@ -249,7 +314,7 @@ describe('bots com a API', { skip }, () => {
       app = require('fastify')();
       await app.register(require('@fastify/multipart'));
       const running = Object.entries(bots).map(([id, { bot, runtime }]) => ({ id, kind: id, telegraf: bot, runtime }));
-      const registry = { get: (id) => running.find((item) => item.id === id), ofKind: (kind) => running.filter((item) => item.kind === kind) };
+      const registry = { get: (id) => running.find((item) => item.id === id), ofKind: (kind) => running.filter((item) => item.kind === kind), owner: (kind) => running.find((item) => item.kind === kind) };
       await registerInternalRoutes(app, registry);
       registerFortmeDeliveryRoute(app, registry);
     });

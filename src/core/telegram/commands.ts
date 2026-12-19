@@ -2,8 +2,10 @@ import { Context, Telegraf } from 'telegraf';
 import { ApiError } from '../api/client';
 import { BotRuntime } from '../api/runtime';
 import { BotContext, CommandAccess } from '../api/types';
+import { once } from '../cache';
 import { answerCustomCommand } from './customCommands';
-import { IncomingMessage, messageOf, parseCommand, replyHtml, toChat, toUser } from './message';
+import { IncomingMessage, messageOf, parseCommand, replyHtml, threadOf, toChat, toUser } from './message';
+import { renderTemplate, sendTemplate } from './templates';
 
 export interface CommandCall {
   /** Gatilho cadastrado, sem a barra, mesmo quando a pessoa usou um apelido. */
@@ -36,13 +38,21 @@ export function registerCommands(bot: Telegraf, runtime: BotRuntime, handlers: R
       if (access.reason === 'unknown' || (!handlers[name] && !access.isCustom)) return await next();
       if (context.userStatus !== 'active' || (!context.isEnabled && !options.allowedWhileDisabled?.includes(name))) return;
       const call: CommandCall = { name, args: command.args, message, context, access };
-      if (access.allowed) await (access.isCustom ? answerCustomCommand(ctx, message, context, access) : handlers[name](ctx, call));
+      if (access.allowed) await (access.isCustom ? answerCustomCommand(ctx, runtime, message, context, access) : handlers[name](ctx, call));
       else if (access.reason === 'club_only') await replyHtml(ctx, CLUB_ONLY);
       else if (access.reason === 'admin_only') await options.onAdminOnly?.(ctx, call);
+      else if (access.blockMessage) await replyBlocked(ctx, runtime, call);
     } catch (error) {
       await replyWithError(ctx, error);
     }
   });
+}
+
+/** Aviso do grupo bloqueado. Repetir o comando em seguida não repete o aviso. */
+async function replyBlocked(ctx: Context, runtime: BotRuntime, { name, message, access }: CommandCall): Promise<void> {
+  if (!await once(`blocked:${runtime.botId}:${message.chat.id}:${ctx.from!.id}:${name}`, 20)) return;
+  const { html, buttons } = renderTemplate(access.blockMessage!, {});
+  await sendTemplate(ctx.telegram, message.chat.id, { html, buttons }, { replyTo: message.message_id, threadId: threadOf(message) });
 }
 
 /** Mostra a mensagem da API quando ela foi escrita para o usuário; o resto vai para o log e vira texto genérico. */
@@ -62,13 +72,20 @@ export function describeError(error: unknown): string {
 
 export type ActionHandler = (ctx: Context, match: RegExpExecArray, context: BotContext) => Promise<unknown>;
 
-/** Botões: `admin` confere o papel da pessoa na API antes de executar. */
-export function registerAction(bot: Telegraf, runtime: BotRuntime, pattern: RegExp, access: 'admin' | 'community', handler: ActionHandler): void {
+/** Ação que vale em outro grupo: a permissão é a do comando equivalente, no grupo de origem. */
+export interface OriginAccess { command: string; chatId: (match: RegExpExecArray) => number | undefined }
+
+/** Botões: `admin` confere o papel da pessoa na API antes de executar. Quem perdeu o papel não usa um botão antigo. */
+export function registerAction(
+  bot: Telegraf, runtime: BotRuntime, pattern: RegExp, access: 'admin' | 'community' | OriginAccess, handler: ActionHandler,
+): void {
   bot.action(pattern, async (ctx) => {
     try {
       const context = await runtime.context(toUser(ctx.from), ctx.chat ? toChat(ctx.chat) : undefined);
       if (context.userStatus !== 'active') return;
-      if (access === 'admin' && !context.role) return void await ctx.answerCbQuery('⛔ Apenas administradores podem usar este botão.', { show_alert: true });
+      const isDenied = typeof access === 'object'
+        ? !(await runtime.authorize(ctx.from.id, access.chatId(ctx.match), access.command)).allowed : access === 'admin' && !context.role;
+      if (isDenied) return void await ctx.answerCbQuery('⛔ Você não tem permissão para usar este botão.', { show_alert: true });
       await handler(ctx, ctx.match, context);
       await ctx.answerCbQuery().catch(() => undefined);
     } catch (error) {

@@ -4,14 +4,17 @@ export interface ActiveBot {
   id_bot: string; 
   bot_token: string;
   category: string;
+  /** Bot original quando este é uma cópia. */
+  fk_id_source_bot: string | null;
 }
 
 export class BotRepository {
   public async getActiveBots(): Promise<ActiveBot[]> {
     const query = `
-      SELECT id_bot, bot_token, category 
+      SELECT id_bot, bot_token, category, fk_id_source_bot
       FROM bot_engine.tb_bot
       WHERE is_active = true AND status = 'online'
+      ORDER BY fk_id_source_bot IS NOT NULL, sort_order
     `;
     
     try {
@@ -21,6 +24,13 @@ export class BotRepository {
       console.error('[BotRepository] Erro ao buscar bots ativos:', error);
       throw error;
     }
+  }
+
+  /** Também devolve bots desligados: é assim que uma cópia nova é iniciada. */
+  public async find(id: string): Promise<ActiveBot | undefined> {
+    const { rows } = await dbPool.query(
+      'SELECT id_bot, bot_token, category, fk_id_source_bot FROM bot_engine.tb_bot WHERE id_bot = $1 AND is_active', [id]);
+    return rows[0];
   }
 }
 

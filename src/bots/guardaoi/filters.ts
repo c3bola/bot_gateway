@@ -80,7 +80,8 @@ export async function punishScript(telegram: Telegram, runtime: BotRuntime, grou
   if (globalAction === 'delete') {
     await sendLog(telegram, runtime, 'deteccao',
       `#DETECCAO 🔎\n\n<b>• Usuário:</b> ${mentionUser(user)}\n<b>• ID:</b> <code>${user.id}</code>\n<b>• Grupo:</b> ${esc(group.name)}\n<b>• Motivo:</b> ${esc(reason)}\n<b>• Data:</b> ${formatDateTime(new Date())}`
-      + (originalText ? `\n\n<b>📜 Mensagem original:</b>\n<pre>${esc(originalText.slice(0, 1500))}</pre>` : ''));
+      + (originalText ? `\n\n<b>📜 Mensagem original:</b>\n<pre>${esc(originalText.slice(0, 1500))}</pre>` : ''),
+      undefined, { outcome: 'applied', chatId: group.chatId, targetId: user.id, summary: `Mensagem apagada em ${group.name}: ${reason}` });
     return;
   }
   await punish(telegram, runtime, { type: globalAction, user, chatId: group.chatId, source: 'auto-detection', reason },
@@ -104,5 +105,6 @@ export async function handlePartnerPost(ctx: Context, runtime: BotRuntime, group
   await ctx.telegram.pinChatMessage(group.chatId, message.message_id, { disable_notification: true }).catch(() => undefined);
   await sendLog(ctx.telegram, runtime, 'divulgacao',
     `#PARCEIRO 📌 <b>Post de Parceiro Fixado</b>\n\n<b>👤 Parceiro:</b> ${esc(post.partner.name)}\n<b>🆔 ID:</b> <code>${message.from!.id}</code>\n<b>💬 Grupo:</b> ${esc(group.name)}\n`
-    + `<b>📊 Posts hoje:</b> ${post.postsToday}\n<b>📝 Legenda:</b> ${esc(message.caption!.slice(0, 200))}\n<b>🔗 Link:</b> <a href="${messageLink(group.chatId, message.message_id)}">Ver mensagem</a>\n<b>📅 Data:</b> ${formatDateTime(new Date())}`);
+    + `<b>📊 Posts hoje:</b> ${post.postsToday}\n<b>📝 Legenda:</b> ${esc(message.caption!.slice(0, 200))}\n<b>🔗 Link:</b> <a href="${messageLink(group.chatId, message.message_id)}">Ver mensagem</a>\n<b>📅 Data:</b> ${formatDateTime(new Date())}`,
+    undefined, { outcome: 'applied', chatId: group.chatId, actorId: message.from!.id });
 }

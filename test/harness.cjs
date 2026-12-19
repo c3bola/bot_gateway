@@ -82,6 +82,7 @@ function createBot(id, setup) {
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Bot', username: 'TesteBot' };
   bot.catch((error) => { throw error; });
   const runtime = new BotRuntime(id);
+  require('../dist/core/telegram/lifecycle.js').registerLifecycle(bot, runtime);
   for (const schedule of setup(bot, runtime)) void schedule.stop();
   return { bot, runtime };
 }

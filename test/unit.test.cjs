@@ -125,3 +125,41 @@ describe('fila e repetição de updates', () => {
     assert.deepEqual(done, [1]);
   });
 });
+
+describe('cópia de bot', () => {
+  const TOKEN = '55:segredo-da-copia';
+  const load = () => {
+    const { config } = require('../dist/config/env.js');
+    config.PUBLIC_WEBHOOK_URL = 'https://gateway.exemplo';
+    const { botRepository } = require('../dist/core/repositories/BotRepository.js');
+    const record = (id, source) => ({ id_bot: id, bot_token: source ? TOKEN : '1:original', category: 'Sorteios', fk_id_source_bot: source });
+    botRepository.find = async (id) => id === 'sorteio' ? record(id, null) : record(id, 'sorteio');
+    const { BotRegistry } = require('../dist/core/BotRegistry.js');
+    return new BotRegistry();
+  };
+
+  it('só entra em operação com o webhook aceito e não mostra o token no erro', async () => {
+    const registry = load();
+    harness.telegram.failures.push({ method: 'setWebhook', code: 401, description: `Unauthorized ${TOKEN}` });
+    await assert.rejects(registry.start('copia'), (error) => !error.message.includes(TOKEN));
+    assert.equal(registry.get('copia'), undefined);
+    await registry.start('copia');
+    assert.equal(registry.get('copia').status, 'online');
+    assert.equal(harness.takeCalls().at(-1).payload.url, 'https://gateway.exemplo/webhook/copia');
+    await registry.stop();
+  });
+
+  it('deixa a rotina de assinaturas e o que não tem dono com o original', async () => {
+    const registry = load();
+    await registry.start('copia');
+    await registry.start('sorteio');
+    assert.equal(registry.owner('sorteio').id, 'sorteio');
+    assert.equal(registry.owner('sorteio', 'copia').id, 'copia');
+    assert.equal(registry.owner('guardaoi', 'copia'), undefined);
+    await registry.stop();
+    const { setupSorteio } = require('../dist/bots/sorteio/sorteio.entry.js');
+    const { BotRuntime } = require('../dist/core/api/runtime.js');
+    const { Telegraf } = require('telegraf');
+    assert.deepEqual(setupSorteio(new Telegraf('1:x'), new BotRuntime('copia', true)), []);
+  });
+});

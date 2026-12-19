@@ -1,7 +1,8 @@
 import { BotRuntime } from '../../core/api/runtime';
-import { CashConfig, CashMonth } from '../../core/api/types';
+import { CashConfig, CashMonth, CashReport } from '../../core/api/types';
 import { MAX_TITLE, titleSummary } from '../../core/telegram/clubTitle';
 import { CommandHandler } from '../../core/telegram/commands';
+import { commonValues, sendResponse } from '../../core/telegram/customCommands';
 import { esc, formatDate, formatMoney, mentionUser, saoPauloNow, splitText } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { keyboard, replyHtml, requirePrivate, sendExtra, toUser } from '../../core/telegram/message';
@@ -32,15 +33,20 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
         + '📝 <b>Após o pagamento:</b>\n1️⃣ Tire um print do comprovante\n2️⃣ Envie para um administrador\n3️⃣ Aguarde a confirmação da sua assinatura\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento');
     },
 
-    caixa: async (ctx, { args, context }) => {
+    caixa: async (ctx, { args, context, message }) => {
       if (!await requirePrivate(ctx)) return;
       if (args && !context.role) return replyHtml(ctx, '❌ Apenas administradores podem ver o histórico.\n\n💡 Use apenas /caixa para ver o mês corrente.');
       const config = await runtime.cashConfig();
       if (!args) {
-        const { months: [current] } = await runtime.cash(saoPauloNow().date.slice(0, 7));
-        return replyHtml(ctx, currentMonth(config, current ?? { month: saoPauloNow().date.slice(0, 7), subscribers: 0, income: 0, raffleIncome: 0, raffleCosts: 0, raffleBalance: 0, communityIncome: 0 }));
+        const month = saoPauloNow().date.slice(0, 7);
+        const cash = await runtime.cash(ctx.from!.id, month);
+        const response = await runtime.response('caixa', {
+          variant: cash.audience === 'staff' ? 'main' : 'member', values: { ...commonValues(ctx, context), ...cashValues(config, month, cash) } });
+        return sendResponse(ctx.telegram, ctx.chat!.id, response, { replyTo: message.message_id });
       }
-      const report = cashReport(args.toLowerCase(), await runtime.cash());
+      const cash = await runtime.cash(ctx.from!.id);
+      if (cash.audience !== 'staff') return replyHtml(ctx, '❌ Apenas administradores podem ver o histórico.');
+      const report = cashReport(args.toLowerCase(), cash);
       if (!report) return replyHtml(ctx, '❌ <b>Parâmetro inválido!</b>\n\n• <code>/caixa</code> - Caixa do mês corrente\n• <code>/caixa mes</code> - Histórico mensal completo\n• <code>/caixa mes:sorteio</code> - Histórico do caixa de sorteio\n• <code>/caixa mes:comunidade</code> - Histórico do caixa da comunidade\n• <code>/caixa total</code> - Total acumulado\n• <code>/caixa total:detalhe</code> - Total com o detalhe de cada mês');
       for (const part of splitText(report)) await ctx.telegram.sendMessage(ctx.chat!.id, part, sendExtra({}));
     },
@@ -59,10 +65,16 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
   };
 }
 
-function currentMonth(config: CashConfig, month: CashMonth): string {
-  return `💰 <b>Caixa do Mês</b>\n📅 <b>Período:</b> ${monthName(month.month)}\n⚙️ <b>Valor base:</b> ${formatMoney(config.baseValue)}/mês\n\n`
-    + `🎲 <b>Caixa de Sorteio (${config.rafflePercent}%)</b>\n📥 Entrada: ${formatMoney(month.raffleIncome)}\n📤 Sorteios: ${formatMoney(month.raffleCosts)}\n💵 Saldo: ${formatMoney(month.raffleBalance)}\n📊 ${month.subscribers} assinatura(s) ativa(s)\n\n`
-    + `🏘️ <b>Caixa da Comunidade (${config.communityPercent}%)</b>\n💵 ${formatMoney(month.communityIncome)}\n\n💰 <b>Total arrecadado:</b> ${formatMoney(month.income)}`;
+/** Só a equipe recebe da API a parte da comunidade e o total: para os demais esses valores nem chegam ao texto. */
+function cashValues(config: CashConfig, month: string, cash: CashReport): Record<string, string | number> {
+  const report = cash.months[0];
+  const values = {
+    month: monthName(month), base_value: formatMoney(config.baseValue), raffle_income: formatMoney(report?.raffleIncome ?? 0),
+    raffle_costs: formatMoney(report?.raffleCosts ?? 0), raffle_balance: formatMoney(report?.raffleBalance ?? 0), subscribers: report?.subscribers ?? 0,
+  };
+  if (cash.audience !== 'staff') return values;
+  const { communityIncome, income } = cash.months[0] ?? { communityIncome: 0, income: 0 };
+  return { ...values, community_percent: config.communityPercent, community_income: formatMoney(communityIncome), total_income: formatMoney(income) };
 }
 
 function cashReport(option: string, { months, total }: { months: CashMonth[]; total: CashMonth }): string[] | null {
