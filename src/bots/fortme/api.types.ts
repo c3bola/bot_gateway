@@ -25,7 +25,7 @@ export interface FortmeRequestContext {
 }
 
 export type ParseMode = 'HTML' | 'Markdown';
-export interface ReplyMarkup { inline_keyboard: { text: string; callback_data?: string; url?: string }[][] }
+export interface ReplyMarkup { inline_keyboard: { text: string; callback_data?: string; url?: string; style?: 'primary' | 'success' | 'danger' }[][] }
 export type MediaKind = 'photo' | 'video' | 'animation' | 'document';
 
 export interface FortmeResponse {
