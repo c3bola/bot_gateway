@@ -211,6 +211,20 @@ export class BotRuntime {
     return this.call('POST', `/tickets/${encodeURIComponent(id)}/messages`, message);
   }
 
+  /** A boas-vindas no grupo da equipe marca de onde a conversa do ticket começa. */
+  ticketJoined(id: string, chatId: number, messageId: number): Promise<void> {
+    return this.call('POST', `/tickets/${encodeURIComponent(id)}/joined`, { chatId, messageId });
+  }
+
+  supportChatLeft(chatId: number, userId: number): Promise<void> {
+    return this.call('POST', '/support-chat/left', { chatId, userId });
+  }
+
+  /** A API só guarda enquanto alguém com ticket está no grupo. */
+  supportChatMessage(message: { chatId: number; messageId: number; threadId?: number | null; author: TelegramUser; text?: string | null; mediaType?: string | null; date: number }): Promise<{ recorded: boolean }> {
+    return this.call('POST', '/support-chat/messages', message);
+  }
+
   // ---- Sorteios e Clubinho ----
   giveaways(status?: Giveaway['status'], chatId?: number): Promise<Giveaway[]> {
     return this.call('GET', `/giveaways${query({ status, chatId })}`);

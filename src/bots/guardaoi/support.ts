@@ -4,7 +4,7 @@ import { Channel, TelegramUser, Ticket } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { esc, formatDateTime, fullName, mentionPerson, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, editHtml, IncomingMessage, keyboard, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
+import { button, editHtml, IncomingMessage, keyboard, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
 import { release } from './permissions';
 
 const TYPES: Record<string, string> = {
@@ -218,7 +218,30 @@ export async function admitToSupport(telegram: Telegram, runtime: BotRuntime, ch
   }
   if (ticket.inviteLink) await telegram.revokeChatInviteLink(chatId, ticket.inviteLink).catch(() => undefined);
   await release(telegram, chatId, user.id).catch(() => undefined);
-  await telegram.sendMessage(chatId,
+  const welcome = await telegram.sendMessage(chatId,
     `👋 <b>Bem-vindo(a), ${mentionUser(user)}!</b>\n\n🎫 Você foi adicionado ao grupo para atendimento do ticket <b>${tag(ticket)}</b>\n📋 <b>Tipo:</b> ${label(ticket)}\n\n💬 Um administrador vai falar com você neste tópico.`,
     sendExtra({ threadId: ticket.serviceThreadId ?? undefined, replyTo: ticket.serviceMessageId ?? undefined }));
+  // O ID da boas-vindas é o "offset": o painel mostra, neste ticket, o que vier depois dela até a pessoa sair.
+  await runtime.ticketJoined(ticket.id, chatId, welcome.message_id).catch((error) => {
+    console.warn(`[Atendimento] A entrada no ticket ${ticket.id} não foi marcada:`, error instanceof Error ? error.message : error);
+  });
+}
+
+const MEDIA = ['photo', 'video', 'document', 'audio', 'voice', 'sticker', 'animation', 'video_note'] as const;
+
+/** Conversa no grupo da equipe: fica no histórico do ticket de quem está lá dentro. */
+export async function recordSupportMessage(runtime: BotRuntime, message: IncomingMessage): Promise<void> {
+  if (!message.from || message.from.is_bot) return;
+  const mediaType = MEDIA.find((type) => type in message) ?? null;
+  const text = message.text ?? message.caption ?? null;
+  if (!text && !mediaType) return;
+  await runtime.supportChatMessage({
+    chatId: message.chat.id, messageId: message.message_id, threadId: threadOf(message) ?? null, author: toUser(message.from), text, mediaType, date: message.date,
+  }).catch((error) => console.warn('[Atendimento] Mensagem do grupo da equipe não foi gravada:', error instanceof Error ? error.message : error));
+}
+
+/** Saiu do grupo da equipe: a conversa do ticket termina aqui. */
+export async function leftSupport(runtime: BotRuntime, chatId: number, userId: number): Promise<void> {
+  if (await runtime.role(userId)) return;
+  await runtime.supportChatLeft(chatId, userId).catch(() => undefined);
 }

@@ -19,7 +19,7 @@ const localDrafts = new Map<string, { draft: RegistrationDraft; expiresAt: numbe
 
 const draftKey = (botId: string, userId: number): string => `fnbr:mp:reg:${botId}:${userId}`;
 
-async function getDraft(botId: string, userId: number): Promise<RegistrationDraft | null> {
+export async function getDraft(botId: string, userId: number): Promise<RegistrationDraft | null> {
   const key = draftKey(botId, userId);
   try {
     const raw = await redisClient.get(key);

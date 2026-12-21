@@ -18,7 +18,7 @@ import { isMember } from './permissions';
 import { handleGroupPromotion, handlePrivatePromotion, promotionCommands, registerPromotionButtons } from './promotions';
 import { onRulesChannelJoin, registerRulesButton, rulesCommands } from './rules';
 import { guardaoiSchedules } from './schedules';
-import { admitToSupport, isSupportChat, registerSupportButtons, relayFromStaff, relayFromUser, supportCommands } from './support';
+import { admitToSupport, isSupportChat, leftSupport, recordSupportMessage, registerSupportButtons, relayFromStaff, relayFromUser, supportCommands } from './support';
 import { handleJoin, handleLeave, registerWelcomeButtons } from './welcome';
 
 /** Conta usada pelo Telegram para repassar posts do canal vinculado. */
@@ -64,6 +64,7 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
     }
     if (await isSupportChat(runtime, chat.id)) {
       if (is) await admitOnce(ctx, runtime, chat.id, after.user);
+      else await leftSupport(runtime, chat.id, user.id);
       return;
     }
     const group = await runtime.community(chat.id);
@@ -78,7 +79,11 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
     // Quem entra por uma comunidade do Telegram gera outro aviso, sem `new_chat_members`: a pessoa é quem assina a mensagem.
     const joined = message.new_chat_members ?? (message.community_chat_joined && message.from ? [message.from] : null);
     if (await isSupportChat(runtime, ctx.chat.id)) {
-      if (!joined) return relayFromStaff(ctx, runtime, message);
+      if (message.left_chat_member) return leftSupport(runtime, ctx.chat.id, message.left_chat_member.id);
+      if (!joined) {
+        await recordSupportMessage(runtime, message);
+        return relayFromStaff(ctx, runtime, message);
+      }
       for (const user of joined) if (!user.is_bot) await admitOnce(ctx, runtime, ctx.chat.id, user);
       return;
     }

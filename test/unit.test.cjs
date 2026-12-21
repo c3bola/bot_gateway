@@ -175,3 +175,17 @@ describe('lista de bloqueios', () => {
     for (const text of ['https://t.me/fortnitebrasil', 'https://nowa.me/x', 'https://outragreat-site.net', '@golpista_botao', 'oi gente']) assert.ok(!blocked(text), text);
   });
 });
+
+describe('apresentação do bot de sorteio', () => {
+  it('mostra cada plano por mês, trimestre, semestre e ano', () => {
+    const table = require('../dist/bots/sorteio/onboarding.js').planTable([
+      { id: 1, name: 'Simples', isDefault: true, monthlyPrice: 3, groupQuota: 0, channelQuota: 0, cycleDays: 30 },
+      { id: 2, name: 'Sem preço', isDefault: false, monthlyPrice: null, groupQuota: 0, channelQuota: 0, cycleDays: 30 },
+    ], 3);
+    assert.match(table, /<b>Simples<\/b>\n {3}mensal: R\$\s?3,00 · trimestral: R\$\s?9,00 · semestral: R\$\s?18,00 · anual: R\$\s?36,00/);
+    assert.doesNotMatch(table, /Sem preço/);
+  });
+  it('sem planos com preço, usa o valor mínimo do Clubinho', () => {
+    assert.match(require('../dist/bots/sorteio/onboarding.js').planTable([], 5), /Clubinho<\/b>\n {3}mensal: R\$\s?5,00/);
+  });
+});
