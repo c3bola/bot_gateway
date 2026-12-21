@@ -1,4 +1,5 @@
 import { Context, Telegraf } from 'telegraf';
+import type { User } from 'telegraf/types';
 import { BotRuntime } from '../../core/api/runtime';
 import { Community } from '../../core/api/types';
 import { once } from '../../core/cache';
@@ -10,14 +11,14 @@ import { deleteQuietly, groupIdOf, IncomingMessage, messageOf, replyHtml, toUser
 import { registerBanVoteButtons, requestBanVote } from './ban-votes';
 import { answerExtra, extraCommands } from './extras';
 import { filterMessage, scheduleMediaRemoval } from './filters';
-import { groupCommands } from './groups.commands';
+import { groupCommands, registerCommandMenu } from './groups.commands';
 import { moderationCommands, registerModerationButtons } from './moderation.commands';
 import { nightModeCommands } from './nightmode';
 import { isMember } from './permissions';
 import { handleGroupPromotion, handlePrivatePromotion, promotionCommands, registerPromotionButtons } from './promotions';
 import { onRulesChannelJoin, registerRulesButton, rulesCommands } from './rules';
 import { guardaoiSchedules } from './schedules';
-import { isSupportChat, registerSupportButtons, relayFromStaff, relayFromUser, supportCommands } from './support';
+import { admitToSupport, isSupportChat, registerSupportButtons, relayFromStaff, relayFromUser, supportCommands } from './support';
 import { handleJoin, handleLeave, registerWelcomeButtons } from './welcome';
 
 /** Conta usada pelo Telegram para repassar posts do canal vinculado. */
@@ -28,7 +29,8 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
     ...moderationCommands(runtime), ...nightModeCommands(runtime), ...supportCommands(runtime), ...promotionCommands(runtime),
     ...extraCommands(runtime), ...rulesCommands(runtime), ...groupCommands(runtime),
   }, {
-    allowedWhileDisabled: ['myid'],
+    // O grupo de atendimento não precisa estar entre os moderados.
+    allowedWhileDisabled: ['myid', 'link', 'fecharticket'],
     onAdminOnly: async (ctx, call) => {
       // Para a equipe, /ban pune na hora. Para um assinante, só abre uma votação, e apenas onde ela foi ligada.
       const chatId = groupIdOf(ctx);
@@ -48,6 +50,7 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerWelcomeButtons(bot, runtime);
   registerPromotionButtons(bot, runtime);
   registerBanVoteButtons(bot, runtime);
+  registerCommandMenu(bot, runtime);
 
   bot.on('chat_member', async (ctx) => {
     const { chat, old_chat_member: before, new_chat_member: after } = ctx.chatMember;
@@ -59,6 +62,10 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
       if (is) await onRulesChannelJoin(ctx.telegram, runtime, chat.id, user);
       return;
     }
+    if (await isSupportChat(runtime, chat.id)) {
+      if (is) await admitOnce(ctx, runtime, chat.id, after.user);
+      return;
+    }
     const group = await runtime.community(chat.id);
     if (!group) return;
     if (is) await joinOnce(ctx, runtime, group, after.user);
@@ -68,11 +75,18 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   bot.on('message', async (ctx) => {
     const message = messageOf(ctx)!;
     if (ctx.chat.type === 'private') return handlePrivate(ctx, runtime, message);
+    // Quem entra por uma comunidade do Telegram gera outro aviso, sem `new_chat_members`: a pessoa é quem assina a mensagem.
+    const joined = message.new_chat_members ?? (message.community_chat_joined && message.from ? [message.from] : null);
+    if (await isSupportChat(runtime, ctx.chat.id)) {
+      if (!joined) return relayFromStaff(ctx, runtime, message);
+      for (const user of joined) if (!user.is_bot) await admitOnce(ctx, runtime, ctx.chat.id, user);
+      return;
+    }
     const group = await runtime.community(ctx.chat.id);
     if (!group) return;
-    if (message.new_chat_members) {
-      await deleteQuietly(ctx.telegram, group.chatId, message.message_id);
-      for (const user of message.new_chat_members) if (!user.is_bot) await joinOnce(ctx, runtime, group, user);
+    if (joined) {
+      if (group.config.welcome.deleteNative) await deleteQuietly(ctx.telegram, group.chatId, message.message_id);
+      for (const user of joined) if (!user.is_bot) await joinOnce(ctx, runtime, group, user);
       return;
     }
     if (message.left_chat_member) return deleteQuietly(ctx.telegram, group.chatId, message.message_id);
@@ -82,10 +96,14 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   return guardaoiSchedules(bot, runtime);
 }
 
+const admitOnce = async (ctx: Context, runtime: BotRuntime, chatId: number, user: User): Promise<void> => {
+  if (await once(`join:${runtime.botId}:${chatId}:${user.id}`, 20)) await admitToSupport(ctx.telegram, runtime, chatId, toUser(user));
+};
+
 /** A entrada chega como mensagem de serviço e como `chat_member`; só a primeira conta. */
-async function joinOnce(ctx: Context, runtime: BotRuntime, group: Community, user: { id: number; first_name: string; last_name?: string; username?: string }): Promise<void> {
+async function joinOnce(ctx: Context, runtime: BotRuntime, group: Community, user: User): Promise<void> {
   if (!await once(`join:${runtime.botId}:${group.chatId}:${user.id}`, 20)) return;
-  await handleJoin(ctx.telegram, runtime, group, { id: user.id, firstName: user.first_name, lastName: user.last_name, username: user.username });
+  await handleJoin(ctx.telegram, runtime, group, toUser(user));
 }
 
 async function handlePrivate(ctx: Context, runtime: BotRuntime, message: IncomingMessage): Promise<void> {
@@ -97,7 +115,6 @@ async function handlePrivate(ctx: Context, runtime: BotRuntime, message: Incomin
 async function handleGroupMessage(ctx: Context, runtime: BotRuntime, group: Community, message: IncomingMessage): Promise<void> {
   // Posts do canal vinculado e administradores anônimos falam em nome de um chat, não de uma pessoa.
   if (!message.from || message.from.id === TELEGRAM_SERVICE_ID || message.from.is_bot || message.sender_chat) return;
-  if (await isSupportChat(runtime, group.chatId)) return relayFromStaff(ctx, runtime, message);
   if (await filterMessage(ctx, runtime, group, message)) return;
   await scheduleMediaRemoval(runtime, group, message);
   await handleGroupPromotion(ctx, runtime, group, message);

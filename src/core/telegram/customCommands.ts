@@ -25,6 +25,9 @@ export async function sendResponse(telegram: Telegram, chatId: number, response:
   await sendTemplate(telegram, chatId, { html: response.text, buttons: response.buttons, media }, options);
 }
 
+/** Arquivo guardado no Telegram ou imagem da biblioteca do painel. */
+export const mediaSource = async (value: string) => /^(https?:\/)?\//i.test(value) ? loadImage(value) : value;
+
 /** Imagens da própria API podem não ser visíveis para o Telegram: o gateway baixa e envia. */
 export async function loadImage(url: string) {
   if (!isApiAsset(url)) return Input.fromURL(url);

@@ -129,6 +129,11 @@ export class BotRuntime {
     return this.call('POST', '/moderation', action);
   }
 
+  /** Denúncia entre dois assinantes: a API decide se é o caso e grava o silêncio dos dois. */
+  clubConflict(author: TelegramUser, target: TelegramUser, chatId: number): Promise<{ isConflict: boolean; outcomes: ActionOutcome[] }> {
+    return this.call('POST', '/club-conflicts', { author, target, chatId });
+  }
+
   revoke(type: ActionType, userId: number, moderatorId?: number, chatId?: number): Promise<{ revoked: number }> {
     return this.call('POST', '/moderation/revoke', { type, userId, moderatorId, chatId });
   }
@@ -137,7 +142,7 @@ export class BotRuntime {
     return this.call('POST', '/moderation/expired');
   }
 
-  moderationStatus(telegramUserId: number): Promise<{ user: Person | null; actions: ActionRecord[] }> {
+  moderationStatus(telegramUserId: number): Promise<{ user: Person | null; actions: ActionRecord[]; globalChatIds: { ban: number[]; mute: number[] } }> {
     return this.call('GET', `/moderation/members/${telegramUserId}`);
   }
 

@@ -4,13 +4,15 @@ import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.ac
 import { applyCurrentPermissions, setGroupStateFromPanel } from '../bots/guardaoi/nightmode';
 import { closeTicketFromPanel, replyTicketFromPanel } from '../bots/guardaoi/support';
 import { announceResult, notifySubscribers, publishGiveaway } from '../bots/sorteio/giveaway.messages';
-import { grantClubAccess, revokeSubscription, syncAllSubscriptions } from '../bots/sorteio/club.access';
+import { revokeSubscription } from '../bots/sorteio/club.access';
 import { runInBackground } from '../bots/sorteio/background';
 import { CacheScope } from './api/runtime';
-import { Giveaway, Subscriber, Ticket } from './api/types';
-import { BotRegistry, BotRuntimeStatus, RunningBot } from './BotRegistry';
+import { Giveaway, Ticket } from './api/types';
+import { BotRegistry } from './BotRegistry';
 import { requireGatewaySecret } from './internalAuth';
-import { testLog } from './telegram/logs';
+import { BotRuntimeStatus, RunningBot } from './running';
+import { syncAllClub, syncClubGroup, syncClubMember } from './telegram/clubTitle';
+import { editLog, LogEdit, testLog } from './telegram/logs';
 import { reconcilePresence } from './telegram/presence';
 
 interface InvalidateBody {
@@ -76,6 +78,13 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       return bot ? testLog(bot.telegraf.telegram, bot.runtime, request.body.purpose) : unavailable(reply, request.params.botId);
     });
 
+    routes.post<{ Params: { botId: string }; Body: LogEdit }>('/internal/bots/:botId/log-edit', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      if (!bot) return unavailable(reply, request.params.botId);
+      await editLog(bot.telegraf.telegram, request.body);
+      return { ok: true };
+    });
+
     routes.post<{ Params: { botId: string }; Body: ModerationOrder }>('/internal/bots/:botId/moderate', async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot?.kind === 'guardaoi' ? applyModeration(bot.telegraf.telegram, bot.runtime, request.body) : unavailable(reply, request.params.botId);
@@ -116,13 +125,23 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       return { ok: true };
     });
     withRaffleBot('/internal/subscriptions/revoke', async (bot, { subscriptionId, telegramUserId }: { subscriptionId: number; telegramUserId: number }) => {
-      await revokeSubscription(bot.telegraf.telegram, bot.runtime, subscriptionId, telegramUserId);
+      await revokeSubscription(bot.runtime, subscriptionId, telegramUserId);
       return { ok: true };
     });
-    withRaffleBot('/internal/subscriptions/apply', async (bot, { telegramUserId, customTag }: { telegramUserId: number; customTag?: string | null }) => {
-      await grantClubAccess(bot.telegraf.telegram, bot.runtime, { telegramId: telegramUserId, customTag: customTag ?? null } as Subscriber);
+    withRaffleBot('/internal/subscriptions/apply', async (_bot, { telegramUserId }: { telegramUserId: number }) => {
+      await syncClubMember(telegramUserId);
       return { ok: true };
     });
-    withRaffleBot('/internal/subscriptions/sync', async (bot) => syncAllSubscriptions(bot.telegraf.telegram, bot.runtime));
+    withRaffleBot('/internal/subscriptions/sync', () => syncAllClub({ removeFormer: true }));
+
+    // Cargos do Clubinho: envolvem vários bots e muitas chamadas, por isso a API não espera o fim.
+    routes.post<{ Body: { chatId: number } }>('/internal/club/sync-group', async ({ body }) => {
+      runInBackground(`passar os cargos do Clubinho em ${body.chatId}`, () => syncClubGroup(body.chatId));
+      return { ok: true };
+    });
+    routes.post<{ Body: { telegramUserId: number } }>('/internal/club/sync-member', async ({ body }) => {
+      runInBackground(`conferir o cargo de ${body.telegramUserId}`, () => syncClubMember(body.telegramUserId));
+      return { ok: true };
+    });
   });
 }

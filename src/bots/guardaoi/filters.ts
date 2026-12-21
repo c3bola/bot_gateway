@@ -2,6 +2,7 @@ import { Context, Telegram } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { BlacklistEntry, Community, DetectionScript, ModerationConfig, TelegramUser } from '../../core/api/types';
 import { cached } from '../../core/cache';
+import { isTitleOnly } from '../../core/telegram/clubTitle';
 import { esc, formatDateTime, fullName, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { deleteQuietly, IncomingMessage, toUser } from '../../core/telegram/message';
@@ -27,7 +28,7 @@ export const normalizeLink = (link: string): string => link.trim().toLowerCase()
 const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const LINKS = /https?:\/\/\S+|(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?|@[a-zA-Z0-9_]{5,}/gi;
 
-/** Bloqueia o endereço e tudo abaixo dele, sem atingir nomes parecidos. */
+/** Bloqueia o endereço, os subdomínios e tudo abaixo dele, sem atingir nomes parecidos. */
 export function findBlocked(
   message: Pick<IncomingMessage, 'text' | 'caption' | 'entities' | 'caption_entities'>, entries: BlacklistEntry[], groupId: string,
 ): BlacklistEntry | undefined {
@@ -39,15 +40,18 @@ export function findBlocked(
       return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegex(entry.pattern.toLowerCase())}($|[^\\p{L}\\p{N}])`, 'u').test(text.toLowerCase());
     }
     const pattern = normalizeLink(entry.pattern);
-    return links.some((link) => link === pattern || (link.startsWith(pattern) && /[/?#]/.test(link[pattern.length])));
+    // "t.me/+" barra todo convite: o próprio endereço cadastrado já termina no separador.
+    const isPrefix = /[^\p{L}\p{N}]$/u.test(pattern);
+    return links.some((link) => link === pattern || (link.startsWith(pattern) && (isPrefix || /[/?#:]/.test(link[pattern.length])))
+      || (!pattern.includes('/') && link.split(/[/?#:]/)[0].endsWith(`.${pattern}`)));
   });
 }
 
 /** Administradores do grupo e da equipe do bot não passam pelos filtros. */
 async function isExempt(telegram: Telegram, runtime: BotRuntime, group: Community, userId: number): Promise<boolean> {
   if (await runtime.role(userId, group.id)) return true;
-  const admins = await cached(`fnbr:chat-admins:${runtime.botId}:${group.chatId}`, 300,
-    () => telegram.getChatAdministrators(group.chatId).then((members) => members.map((member) => member.user.id)));
+  const admins = await cached(`fnbr:chat-staff:${runtime.botId}:${group.chatId}`, 300,
+    () => telegram.getChatAdministrators(group.chatId).then((members) => members.filter((member) => !isTitleOnly(member)).map((member) => member.user.id)));
   return admins.includes(userId);
 }
 

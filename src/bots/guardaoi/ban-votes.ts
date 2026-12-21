@@ -3,11 +3,12 @@ import type { ChatPermissions, InlineKeyboardMarkup } from 'telegraf/types';
 import { ApiError } from '../../core/api/client';
 import { BotRuntime } from '../../core/api/runtime';
 import { BanVote, Channel, Community } from '../../core/api/types';
+import { demoteIn } from '../../core/telegram/clubTitle';
 import { describeError, registerAction } from '../../core/telegram/commands';
-import { esc, formatDateTime, mentionPerson, mentionUser, messageLink } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mentionPerson, mentionUser, messageLink } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, IncomingMessage, isPermanent, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser, withRetry } from '../../core/telegram/message';
-import { punish } from './moderation.actions';
+import { carryOut, punish } from './moderation.actions';
 import { isChatAdmin, isMember, memberStatus, release, restrict, SILENCED } from './permissions';
 
 const TOPIC = 'clube:votacao';
@@ -61,6 +62,7 @@ async function mute(telegram: Telegram, runtime: BotRuntime, vote: BanVote): Pro
   // Grava a intenção antes: se o bot cair logo depois, a rotina sabe o que desfazer.
   await runtime.updateBanVote(vote.id, { restricted: true, priorPermissions: prior });
   try {
+    await demoteIn(telegram, vote.chatId, userId);
     await restrict(telegram, vote.chatId, userId, SILENCED, new Date(Date.parse(vote.expiresAt) + MARGIN_MS).toISOString());
   } catch (error) {
     if (isPermanent(error)) await runtime.banVoteRestored(vote.id);
@@ -120,6 +122,8 @@ export async function requestBanVote(ctx: Context, runtime: BotRuntime, group: C
   if (isChatAdmin(targetStatus)) return say('❌ Não é possível votar contra administradores do grupo.');
   if (!isMember(targetStatus)) return say('ℹ️ Esta pessoa não está mais no grupo.');
 
+  if (await settleConflict(ctx, runtime, group, message, suspect)) return;
+
   const { vote, voterIds } = await runtime.createBanVote({
     author, target, chatId: group.chatId, messageId: suspect.message_id, text: (suspect.text ?? suspect.caption)?.slice(0, 500) ?? null });
   try {
@@ -139,6 +143,29 @@ export async function requestBanVote(ctx: Context, runtime: BotRuntime, group: C
     `#VOTACAO 🗳️ <b>Votação aberta</b>\n\n<b>👤 Pessoa:</b> ${mentionUser(target)}\n<b>🆔 ID:</b> <code>${target.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>🙋 Pedido por:</b> ${mentionUser(author)}\n<b>⏳ Até:</b> ${formatDateTime(opened.expiresAt)}`,
     undefined, { outcome: 'pending', chatId: group.chatId, actorId: author.id, targetId: target.id, reference: vote.id });
   await notifyVoters(ctx, runtime, opened, voterIds);
+}
+
+/** Entre dois assinantes não há votação: os dois ficam em silêncio até a equipe resolver no atendimento. */
+async function settleConflict({ telegram, me }: Context, runtime: BotRuntime, group: Community, message: IncomingMessage, suspect: IncomingMessage): Promise<boolean> {
+  const people = [toUser(message.from!), toUser(suspect.from!)];
+  const { isConflict, outcomes } = await runtime.clubConflict(people[0], people[1], group.chatId);
+  if (!isConflict) return false;
+  const refused: string[] = [];
+  for (const [index, outcome] of outcomes.entries()) {
+    const person = people[index];
+    const other = people[1 - index];
+    const { failed } = await carryOut(telegram, runtime, outcome, { chatId: group.chatId }, {
+      userId: person.id, name: fullName(person), username: person.username, by: 'Sistema',
+      note: `<b>• Denúncia:</b> ${index ? 'recebida de' : 'feita contra'} ${mentionUser(other)}`,
+      originalText: index ? suspect.text ?? suspect.caption : undefined,
+    });
+    if (failed) refused.push(mentionUser(person));
+  }
+  await deleteQuietly(telegram, group.chatId, message.message_id);
+  await telegram.sendMessage(group.chatId,
+    `⚖️ ${people.map(mentionUser).join(' e ')}: como os dois são do Clubinho, a denúncia vai para a equipe. Até ela ser resolvida, os dois ficam em silêncio e com os benefícios suspensos.\n\n🎫 Falem com a equipe pelo /atendimento, no privado do bot.${refused.length ? `\n\n⚠️ Não consegui silenciar: ${refused.join(', ')}.` : ''}`,
+    sendExtra({ threadId: threadOf(message), markup: keyboard([[{ text: '🎫 Abrir atendimento', url: `https://t.me/${me}` }]]) })).catch(() => undefined);
+  return true;
 }
 
 async function publish(telegram: Telegram, runtime: BotRuntime, vote: BanVote, channel: Channel): Promise<BanVote | null> {
@@ -209,7 +236,7 @@ async function conclude(telegram: Telegram, runtime: BotRuntime, vote: BanVote):
     ? `🚫 ${mentionPerson(vote.target)} foi banido por votação do Clubinho (pedido mais ${vote.count} votos). Para pedir revisão, use /atendimento no privado do bot.`
     : `🗳️ A votação sobre ${mentionPerson(vote.target)} terminou sem banimento.`, sendExtra({})).catch(() => undefined);
   await sendLog(telegram, runtime, 'votacao',
-    `#VOTACAO 🗳️ <b>Votação encerrada</b>\n\n<b>👤 Pessoa:</b> ${mentionPerson(vote.target)}\n<b>📋 Grupo:</b> ${esc(vote.groupName)}\n<b>🗳️ Votos:</b> ${vote.count} de ${vote.required}\n<b>Desfecho:</b> ${status}`,
+    `#VOTACAO 🗳️ <b>Votação encerrada</b>\n\n<b>👤 Pessoa:</b> ${mentionPerson(vote.target)}\n<b>📋 Grupo:</b> ${esc(vote.groupName)}\n<b>🗳️ Votos:</b> ${vote.count} de ${vote.required}\n<b>🙋 Pedido por:</b> ${mentionPerson(vote.author)}\n<b>✅ Aprovaram:</b> ${vote.voters.map(mentionPerson).join(', ') || 'ninguém'}\n<b>Desfecho:</b> ${status}`,
     undefined, { outcome: vote.status === 'approved' ? 'applied' : vote.status === 'failed' ? 'failed' : 'reverted', chatId: vote.chatId, targetId: vote.target.telegramId, reference: vote.id });
 }
 

@@ -11,14 +11,11 @@ import { IdempotencyManager } from './IdempotencyManager';
 import { sameSecret } from './internalAuth';
 import { Schedule } from './jobs/schedule';
 import { ActiveBot, botRepository } from './repositories/BotRepository';
+import { BotKind, BotRuntimeStatus, runningBots, RunningBot } from './running';
 import { registerLifecycle } from './telegram/lifecycle';
 import { reportError } from './telegram/logs';
 import { presenceSchedules } from './telegram/presence';
 import { registerWebhook } from './telegram/webhook';
-
-export type BotKind = 'fortme' | 'guardaoi' | 'sorteio';
-export type BotRuntimeStatus = 'online' | 'maintenance' | 'offline';
-export interface RunningBot { id: string; kind: BotKind; telegraf: Telegraf; runtime: BotRuntime; status: BotRuntimeStatus }
 
 const KIND_BY_CATEGORY: Record<string, BotKind> = { 'Engajamento': 'fortme', 'Moderação': 'guardaoi', 'Sorteios': 'sorteio' };
 /** O IO Guard é o ambiente de testes do GuardaOi, com dados e comandos próprios. */
@@ -28,7 +25,7 @@ const SETUP: Record<BotKind, (bot: Telegraf, runtime: BotRuntime) => Schedule[]>
 const kindOf = ({ id_bot, category, fk_id_source_bot }: ActiveBot): BotKind | undefined => KIND_BY_ID[fk_id_source_bot ?? id_bot] ?? KIND_BY_CATEGORY[category];
 
 export class BotRegistry {
-  private readonly bots = new Map<string, RunningBot>();
+  private readonly bots = runningBots;
   private readonly schedules: Schedule[] = [];
 
   get(botId: string): RunningBot | undefined {

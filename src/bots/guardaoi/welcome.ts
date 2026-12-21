@@ -1,18 +1,19 @@
 import { Telegraf, Telegram } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
+import { restoreClubMember } from '../../core/telegram/clubTitle';
+import { mediaSource } from '../../core/telegram/customCommands';
 import { ActionRecord, Community, TelegramUser } from '../../core/api/types';
 import { registerAction } from '../../core/telegram/commands';
 import { esc, formatDateTime, fullName, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, editHtml, keyboard, toUser } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
+import { DIRECT_BAN } from './moderation.commands';
 import { detectScript, punishScript } from './filters';
 import { enforce, punish, rememberWelcome } from './moderation.actions';
 import { isChatAdmin, memberStatus, release, restrict } from './permissions';
-import { admitToSupport, isSupportChat } from './support';
 
 export async function handleJoin(telegram: Telegram, runtime: BotRuntime, group: Community, user: TelegramUser): Promise<void> {
-  if (await isSupportChat(runtime, group.chatId)) return admitToSupport(telegram, runtime, group, user);
   if (isChatAdmin(await memberStatus(telegram, group.chatId, user.id))) return;
 
   const { actions } = await runtime.moderationStatus(user.id);
@@ -28,13 +29,16 @@ export async function handleJoin(telegram: Telegram, runtime: BotRuntime, group:
 
   const member = await runtime.updateMember(user.id, {
     chatId: group.chatId, status: 'active', firstName: user.firstName, lastName: user.lastName, username: user.username });
-  const mute = actions.find((action) => action.type === 'mute' && action.source !== 'rules' && (!action.groupId || action.groupId === group.id));
+  const mute = actions.find((action) => action.type === 'mute' && action.source !== 'rules' && (action.groupId ? action.groupId === group.id : !group.isVip));
   const isFree = member.rulesAccepted && !mute && script === null;
   if (mute) await enforce(telegram, mute, user.id, [group.chatId]);
   // Sair e voltar não desfaz o silêncio de uma votação aberta: a restrição continua no Telegram.
   else if (member.isMutedManually) return;
   else if (isFree) await release(telegram, group.chatId, user.id).catch(() => undefined);
   else if (!script) await restrict(telegram, group.chatId, user.id, group.config.permissions.newMembers).catch(() => undefined);
+
+  // Assinante que volta ao grupo recupera o cargo.
+  if (!mute && !script) await restoreClubMember(user.id).catch((error) => console.warn('[Clubinho] Cargo não conferido na entrada:', error instanceof Error ? error.message : error));
 
   await sendWelcome(telegram, runtime, group, user);
   const warns = actions.filter((action) => action.type === 'warn' && action.groupId === group.id).length;
@@ -66,7 +70,13 @@ async function sendWelcome(telegram: Telegram, runtime: BotRuntime, group: Commu
   if (!welcome.status || !template.trim()) return;
   const { html, buttons: inline } = renderTemplate(template, { username: mentionUser(user), start: nightMode.start, end: nightMode.end, group: esc(group.name) });
   if (welcome.deletePrevious) await deleteQuietly(telegram, group.chatId, group.state.welcomeMessageId);
-  const sent = await sendTemplate(telegram, group.chatId, { html, buttons: [...inline, ...buttons.map(({ text, url }) => [{ text, url }])] }).catch((error) => {
+  const content = { html, buttons: [...inline, ...buttons.map(({ text, url }) => [{ text, url }])] };
+  const withMedia = async () => sendTemplate(telegram, group.chatId, { ...content, media: { type: welcome.mediaType, fileId: await mediaSource(welcome.media) } });
+  // Uma mídia que sumiu não pode calar as boas-vindas.
+  const sent = await (welcome.media ? withMedia().catch((error) => {
+    console.warn(`[GuardaOi] Mídia das boas-vindas recusada em ${group.name}:`, error instanceof Error ? error.message : error);
+    return sendTemplate(telegram, group.chatId, content);
+  }) : sendTemplate(telegram, group.chatId, content)).catch((error) => {
     console.error(`[GuardaOi] Boas-vindas não enviadas em ${group.name}:`, error instanceof Error ? error.message : error);
     return null;
   });
@@ -85,6 +95,7 @@ export async function handleLeave(telegram: Telegram, runtime: BotRuntime, group
 
 export function registerWelcomeButtons(bot: Telegraf, runtime: BotRuntime): void {
   registerAction(bot, runtime, /^ban_welcome_(\d+)_(-?\d+)$/, { command: 'ban', chatId: (match) => Number(match[2]) }, async (ctx, [, user, chat]) => {
+    if ((await runtime.authorize(ctx.from!.id, Number(chat), 'ban')).role !== 'owner') return ctx.answerCbQuery(DIRECT_BAN.slice(0, 200), { show_alert: true });
     const userId = Number(user);
     const chatId = Number(chat);
     const status = await memberStatus(ctx.telegram, chatId, userId);

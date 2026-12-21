@@ -7,6 +7,7 @@ import { esc, saoPauloNow } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { isPermanent, sleep } from '../../core/telegram/message';
 import { settleBanVotes } from './ban-votes';
+import { restoreClubMember } from '../../core/telegram/clubTitle';
 import { lift } from './moderation.actions';
 import { runNightMode } from './nightmode';
 import { settlePromotions } from './promotions';
@@ -35,6 +36,8 @@ export function guardaoiSchedules(bot: Telegraf, runtime: BotRuntime): Schedule[
       const batch = [...retryLifts.splice(0, retryLifts.length), ...fresh];
       for (const action of batch) {
         const failedChats = await lift(bot.telegram, action.type, action.telegramUserId, action.chatIds);
+        // O fim da punição devolve os direitos do Clubinho.
+        await restoreClubMember(action.telegramUserId).catch(() => undefined);
         if (!failedChats.length) continue;
         if (action.attempts + 1 < MAX_RETRIES) {
           retryLifts.push({ ...action, chatIds: failedChats, attempts: action.attempts + 1 });
@@ -60,8 +63,8 @@ export function guardaoiSchedules(bot: Telegraf, runtime: BotRuntime): Schedule[
             retryDeletes.push({ ...item, attempts: item.attempts + 1 });
             return false;
           }
-          // Mensagem já apagada ou sem permissão: não repete.
-          return true;
+          // Já apagada por alguém ou sem permissão: não repete e não conta como apagada pelo bot.
+          return false;
         });
         if (deleted && item.kind === 'gif') {
           deletedGifs.set(item.chatId, (deletedGifs.get(item.chatId) ?? 0) + 1);

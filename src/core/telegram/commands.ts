@@ -10,6 +10,8 @@ import { renderTemplate, sendTemplate } from './templates';
 export interface CommandCall {
   /** Gatilho cadastrado, sem a barra, mesmo quando a pessoa usou um apelido. */
   name: string;
+  /** O que a pessoa digitou: `/start` e `/commands` são apelidos de `/help`, mas respondem de outro jeito. */
+  invoked: string;
   args: string;
   message: IncomingMessage;
   context: BotContext;
@@ -37,7 +39,7 @@ export function registerCommands(bot: Telegraf, runtime: BotRuntime, handlers: R
       const name = access.trigger.slice(1);
       if (access.reason === 'unknown' || (!handlers[name] && !access.isCustom)) return await next();
       if (context.userStatus !== 'active' || (!context.isEnabled && !options.allowedWhileDisabled?.includes(name))) return;
-      const call: CommandCall = { name, args: command.args, message, context, access };
+      const call: CommandCall = { name, invoked: command.name, args: command.args, message, context, access };
       if (access.allowed) await (access.isCustom ? answerCustomCommand(ctx, runtime, message, context, access) : handlers[name](ctx, call));
       else if (access.reason === 'club_only') await replyHtml(ctx, CLUB_ONLY);
       else if (access.reason === 'admin_only') await options.onAdminOnly?.(ctx, call);

@@ -3,6 +3,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { Subscriber } from '../../core/api/types';
 import { once } from '../../core/cache';
 import { every, Schedule } from '../../core/jobs/schedule';
+import { syncAllClub } from '../../core/telegram/clubTitle';
 import { registerCommands } from '../../core/telegram/commands';
 import { formatDate, mentionPerson, saoPauloNow } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
@@ -25,7 +26,10 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   if (runtime.isCopy) return [];
   return [every(300, `assinaturas de ${runtime.botId}`, async () => {
     const { date, time } = saoPauloNow();
-    if (time >= ROUTINE_TIME && await once(`subscriptions:${runtime.botId}:${date}`, TWO_DAYS)) await runDailySubscriptions(bot, runtime);
+    if (time >= ROUTINE_TIME && await once(`subscriptions:${runtime.botId}:${date}`, TWO_DAYS)) {
+      await runDailySubscriptions(bot, runtime);
+      await syncAllClub();
+    }
   })];
 }
 
@@ -45,7 +49,7 @@ export async function runDailySubscriptions(bot: Telegraf, runtime: BotRuntime):
       await runtime.ackSubscription(subscriber.subscriptionId, 'access_revoked');
       continue;
     }
-    const result = await revokeSubscription(bot.telegram, runtime, subscriber.subscriptionId, subscriber.telegramId);
+    const result = await revokeSubscription(runtime, subscriber.subscriptionId, subscriber.telegramId);
     // Quem falhou volta na rotina de amanhã; o aviso sai só quando o acesso é de fato retirado.
     if (result.failed.length) failed.push(subscriber);
     else await sendPrivate(bot.telegram, subscriber.telegramId, '⌛ <b>Sua assinatura do Clubinho terminou.</b>\n\nO título e o acesso ao grupo exclusivo foram retirados.\n\n💡 Use /pix para assinar de novo quando quiser.');
