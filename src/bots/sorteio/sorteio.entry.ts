@@ -14,13 +14,16 @@ import { generalCommands } from './general.commands';
 import { giveawayCommands, registerGiveawayButtons } from './giveaway.commands';
 import { registerMercadoPagoPaymentButtons } from './mp.payments';
 import { handleMercadoPagoRegistrationMessage, mercadoPagoCommands, registerMercadoPagoRegistrationButtons } from './mp.registration';
+import { handleReceiptMessage, nudgeRegistration, receiptCommands } from './onboarding';
 
 const ROUTINE_TIME = '06:00';
 const TWO_DAYS = 2 * 86_400;
 
 export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
+  // Antes de tudo, para valer depois de qualquer comando, botão ou mensagem.
+  nudgeRegistration(bot, runtime);
   registerCommands(bot, runtime, {
-    ...giveawayCommands(runtime), ...clubCommands(runtime), ...generalCommands(runtime), ...mercadoPagoCommands(runtime),
+    ...giveawayCommands(runtime), ...clubCommands(runtime), ...generalCommands(runtime), ...mercadoPagoCommands(runtime), ...receiptCommands(runtime),
   }, {
     onAdminOnly: (ctx) => replyHtml(ctx, '❌ Apenas administradores podem usar este comando!'),
   });
@@ -31,6 +34,7 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   bot.on('message', async (ctx) => {
     const message = messageOf(ctx);
     if (!message) return;
+    if (await handleReceiptMessage(ctx, runtime, message)) return;
     await handleMercadoPagoRegistrationMessage(ctx, runtime, message);
   });
 
