@@ -1,15 +1,30 @@
+import { Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
-import { applyTitle, CLUB_TITLE, MAX_TITLE, titleSummary } from '../../core/telegram/clubTitle';
-import { CommandHandler } from '../../core/telegram/commands';
-import { helpText } from '../../core/telegram/help';
+import { CLUB_TITLE, MAX_TITLE, syncClubMember, titleSummary } from '../../core/telegram/clubTitle';
+import { CommandHandler, registerAction } from '../../core/telegram/commands';
+import { CommandCategory, commandMenu, helpText } from '../../core/telegram/help';
 import { esc, formatDate, fullName, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { groupIdOf, replyHtml, requirePrivate, toUser } from '../../core/telegram/message';
+import { editHtml, groupIdOf, replyHtml, requirePrivate, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
+
+/** Botões da central de comandos (`/commands`). A lista é montada de novo a cada toque, com o que a pessoa pode ver. */
+export function registerCommandMenu(bot: Telegraf, runtime: BotRuntime): void {
+  registerAction(bot, runtime, /^cmd_(menu|community|club|admin)$/, 'community', async (ctx, [, category], context) => {
+    if (category === 'admin' && !context.role) return ctx.answerCbQuery('⛔ Estes comandos são da equipe.', { show_alert: true });
+    const { html, markup } = await commandMenu(runtime, context.role, groupIdOf(ctx), category === 'menu' ? undefined : category as CommandCategory);
+    await editHtml(ctx, html, markup);
+  });
+}
 
 export function groupCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    help: async (ctx, { context }) => {
+    help: async (ctx, { context, invoked }) => {
+      if (invoked === 'start') return replyHtml(ctx, 'Bem-vindo ao bot! Use /help para ver os comandos disponíveis.');
+      if (invoked === 'commands') {
+        const { html, markup } = await commandMenu(runtime, context.role, groupIdOf(ctx));
+        return replyHtml(ctx, html, markup);
+      }
       const chatId = groupIdOf(ctx);
       const canVote = chatId && context.isSubscriber && !context.role && (await runtime.community(chatId))?.config.banVote.status;
       await replyHtml(ctx, await helpText(runtime, context.role, chatId)
@@ -45,7 +60,7 @@ export function groupCommands(runtime: BotRuntime): Record<string, CommandHandle
       }
       if (args.length > MAX_TITLE) return replyHtml(ctx, `❌ <b>Cargo muito longo!</b>\n\nO Telegram permite no máximo <b>${MAX_TITLE} caracteres</b>; o seu tem ${args.length}.`);
       await runtime.saveClubTag(userId, args);
-      const result = await applyTitle(ctx.telegram, (await runtime.groups()).filter((group) => !group.isVip), userId, args);
+      const result = await syncClubMember(userId);
       await sendLog(ctx.telegram, runtime, 'clubinho', `#CLUBINHO 🏷️ <b>Cargo Atualizado</b>\n\n<b>👤 Usuário:</b> ${mentionUser(toUser(ctx.from!))}\n<b>🆔 ID:</b> <code>${userId}</code>\n<b>🏷️ Cargo novo:</b> ${esc(args)}\n\n${titleSummary(result)}`);
       await replyHtml(ctx, `✅ <b>Cargo Atualizado!</b>\n\n<b>🏷️ Novo Cargo:</b> ${esc(args)}\n\n${titleSummary(result)}`);
     },

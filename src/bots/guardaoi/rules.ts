@@ -2,11 +2,12 @@ import { Telegraf, Telegram, TelegramError } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { Community, TelegramUser } from '../../core/api/types';
 import { cached, forget, once } from '../../core/cache';
+import { demoteIn, restoreClubMember } from '../../core/telegram/clubTitle';
 import { CommandHandler, replyWithError } from '../../core/telegram/commands';
 import { esc, formatDateTime, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, editHtml, IncomingMessage, keyboard, replyHtml, requirePrivate, sendExtra, sendPrivate, threadOf, toUser } from '../../core/telegram/message';
-import { isMember, memberStatus, release, restrict } from './permissions';
+import { button, editHtml, IncomingMessage, keyboard, replyHtml, requirePrivate, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
+import { isChatAdmin, isMember, memberStatus, release, restrict } from './permissions';
 
 interface RulesChannel { chatId: number; label: string; url: string | null }
 
@@ -27,11 +28,17 @@ export async function rulesChannel(telegram: Telegram, runtime: BotRuntime): Pro
 
 const membershipKey = (channelId: number, userId: number) => `fnbr:rules-member:${channelId}:${userId}`;
 
-/** Se o bot não consegue consultar o canal, ninguém é silenciado por isso. */
-async function hasJoined(telegram: Telegram, channelId: number, userId: number): Promise<boolean> {
-  return cached(membershipKey(channelId, userId), 300, () => telegram.getChatMember(channelId, userId).then(
+/** Nulo quando o Telegram não confirmou: ninguém é silenciado por isso, mas também nenhum aceite é registrado. */
+async function hasJoined(telegram: Telegram, channelId: number, userId: number): Promise<boolean | null> {
+  return cached(membershipKey(channelId, userId), 300, () => withRetry(() => telegram.getChatMember(channelId, userId)).then(
     (member) => isMember(member.status) && !(member.status === 'restricted' && !member.is_member),
-    (error) => !(error instanceof TelegramError && /user not found|member not found|participant_id_invalid/i.test(error.description))));
+    (error) => {
+      if (error instanceof TelegramError && /user not found|member not found|participant_id_invalid/i.test(error.description)) return false;
+      throw error;
+    })).catch((error) => {
+    console.warn('[Regras] O canal de regras não pôde ser consultado:', error instanceof Error ? error.message : error);
+    return null;
+  });
 }
 
 const NOTICE_SECONDS = 300;
@@ -40,8 +47,9 @@ const NOTICE_SECONDS = 300;
 export async function enforceRules(telegram: Telegram, runtime: BotRuntime, group: Community, user: TelegramUser, message: IncomingMessage): Promise<boolean> {
   if (!group.config.rulesCheck.status || group.config.rulesCheck.action !== 'mute') return false;
   const channel = await rulesChannel(telegram, runtime);
-  if (!channel || await hasJoined(telegram, channel.chatId, user.id)) return false;
+  if (!channel || await hasJoined(telegram, channel.chatId, user.id) !== false) return false;
   await forget(membershipKey(channel.chatId, user.id));
+  await demoteIn(telegram, group.chatId, user.id);
   await restrict(telegram, group.chatId, user.id, group.config.permissions.restricted);
   await runtime.punish({ type: 'mute', user, chatId: group.chatId, source: 'rules', reason: 'Não está no canal de regras' });
   if (await once(`rules-notice:${group.chatId}:${user.id}`, NOTICE_SECONDS)) {
@@ -54,13 +62,16 @@ export async function enforceRules(telegram: Telegram, runtime: BotRuntime, grou
   return true;
 }
 
-interface Released { groups: string[]; blocked: string[] }
+/** `uncertain`: grupos que o Telegram não confirmou. O aceite não é registrado neles. */
+interface Released { groups: string[]; blocked: string[]; uncertain: string[] }
 
 /** Registra o aceite e libera a pessoa em todos os grupos, menos onde um administrador a silenciou. */
 async function acceptRules(telegram: Telegram, runtime: BotRuntime, user: TelegramUser): Promise<Released> {
-  const result: Released = { groups: [], blocked: [] };
+  const result: Released = { groups: [], blocked: [], uncertain: [] };
   for (const group of await runtime.groups()) {
-    if (!isMember(await memberStatus(telegram, group.chatId, user.id))) continue;
+    const status = await memberStatus(telegram, group.chatId, user.id);
+    if (status === 'unknown') result.uncertain.push(group.name);
+    if (!isMember(status)) continue;
     const member = await runtime.updateMember(user.id, { chatId: group.chatId, rulesAccepted: true });
     if (member.isMutedManually) {
       result.blocked.push(group.name);
@@ -68,8 +79,10 @@ async function acceptRules(telegram: Telegram, runtime: BotRuntime, user: Telegr
     }
     await runtime.revoke('mute', user.id, undefined, group.chatId);
     // Administradores não podem ser restringidos, e nem precisam ser liberados.
-    await release(telegram, group.chatId, user.id).then(() => result.groups.push(group.name), () => undefined);
+    if (isChatAdmin(status)) continue;
+    await release(telegram, group.chatId, user.id).then(() => result.groups.push(group.name), () => result.uncertain.push(group.name));
   }
+  if (result.groups.length) await restoreClubMember(user.id);
   return result;
 }
 
@@ -81,6 +94,9 @@ function logRelease(telegram: Telegram, runtime: BotRuntime, user: TelegramUser,
 
 const blockedText = (blocked: string[]): string => blocked.length
   ? `⚠️ <b>Atenção:</b> um administrador restringiu você em:\n${blocked.map((name) => `  • ${esc(name)}`).join('\n')}\nFale com os administradores para saber mais.\n\n` : '';
+
+const uncertainText = (names: string[]): string => names.length
+  ? `⏳ O Telegram não respondeu sobre: ${names.map(esc).join(', ')}. Use /livre de novo em instantes.\n\n` : '';
 
 /** Entrou no canal de regras: libera sem precisar do /livre. */
 export async function onRulesChannelJoin(telegram: Telegram, runtime: BotRuntime, channelId: number, user: TelegramUser): Promise<void> {
@@ -118,7 +134,11 @@ export function registerRulesButton(bot: Telegraf, runtime: BotRuntime): void {
       const channel = await rulesChannel(ctx.telegram, runtime);
       if (!channel) return await ctx.answerCbQuery('⚠️ O canal de regras não está configurado.', { show_alert: true });
       await forget(membershipKey(channel.chatId, user.id));
-      if (!await hasJoined(ctx.telegram, channel.chatId, user.id)) {
+      const joined = await hasJoined(ctx.telegram, channel.chatId, user.id);
+      if (joined === null) {
+        return await ctx.answerCbQuery('⏳ O Telegram não confirmou se você está no canal de regras. Nada foi alterado: tente de novo em instantes.', { show_alert: true });
+      }
+      if (!joined) {
         await forget(membershipKey(channel.chatId, user.id));
         return await ctx.answerCbQuery('⚠️ Você precisa entrar no canal de regras para liberar as mídias! 📜', { show_alert: true });
       }
@@ -126,8 +146,8 @@ export function registerRulesButton(bot: Telegraf, runtime: BotRuntime): void {
       const released = await acceptRules(ctx.telegram, runtime, user);
       const freed = released.groups.length
         ? `🔓 Suas permissões foram liberadas em:\n${released.groups.map((name) => `  • ${esc(name)}`).join('\n')}\n\n📸 Agora você pode enviar fotos, vídeos e GIFs!\n\n`
-        : released.blocked.length ? '' : '✅ Regras aceitas! Depois de entrar nos grupos da comunidade, use /livre de novo para liberar as mídias.\n\n';
-      await editHtml(ctx, `🎉 <b>Victory Royale!</b>\n\n${freed}${blockedText(released.blocked)}⚠️ <b>Lembre-se:</b>\n• Sempre respeite as regras da comunidade\n• Qualquer dúvida, chame os admins!\n\n🎮 Bora mandar bem nos grupos! GG! 👑`);
+        : released.blocked.length || released.uncertain.length ? '' : '✅ Regras aceitas! Depois de entrar nos grupos da comunidade, use /livre de novo para liberar as mídias.\n\n';
+      await editHtml(ctx, `🎉 <b>Victory Royale!</b>\n\n${freed}${uncertainText(released.uncertain)}${blockedText(released.blocked)}⚠️ <b>Lembre-se:</b>\n• Sempre respeite as regras da comunidade\n• Qualquer dúvida, chame os admins!\n\n🎮 Bora mandar bem nos grupos! GG! 👑`);
       if (released.groups.length) await logRelease(ctx.telegram, runtime, user, 'Comando /livre (botão)', released);
     } catch (error) {
       await replyWithError(ctx, error);

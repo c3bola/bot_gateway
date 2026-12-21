@@ -163,3 +163,15 @@ describe('cópia de bot', () => {
     assert.deepEqual(setupSorteio(new Telegraf('1:x'), new BotRuntime('copia', true)), []);
   });
 });
+
+describe('lista de bloqueios', () => {
+  it('barra convites, subdomínios e tudo abaixo do endereço, sem atingir nomes parecidos', () => {
+    const { findBlocked } = require('../dist/bots/guardaoi/filters.js');
+    const entries = ['https://t.me/+', 'https://t.me/joinchat', 'wa.me', 'great-site.net', '@golpista_bot'].map((pattern) => ({ kind: 'url', pattern, groupId: null }));
+    const blocked = (text) => Boolean(findBlocked({ text }, entries, 'g'));
+    for (const text of ['entra https://t.me/+AbC123', 't.me/+x', 'https://t.me/joinchat/AAA', 'https://wa.me/5511', 'http://promo.great-site.net/x', 'fala com @golpista_bot', 'https://t.me/golpista_bot?start=1']) {
+      assert.ok(blocked(text), text);
+    }
+    for (const text of ['https://t.me/fortnitebrasil', 'https://nowa.me/x', 'https://outragreat-site.net', '@golpista_botao', 'oi gente']) assert.ok(!blocked(text), text);
+  });
+});

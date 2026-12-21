@@ -4,7 +4,7 @@ import { Community, PermissionSet } from '../../core/api/types';
 import { CommandCall, CommandHandler } from '../../core/telegram/commands';
 import { esc, formatDateTime, mentionUser, saoPauloNow } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { deleteQuietly, replyHtml, toUser, withRetry } from '../../core/telegram/message';
+import { deleteQuietly, replyHtml, threadOf, toUser, withRetry } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
 import { pickGroups } from './groups';
 import { SILENCED, toChatPermissions } from './permissions';
@@ -46,6 +46,7 @@ export async function setGroupStateFromPanel(
   }
   await setPermissions(telegram, group.chatId, open ? group.config.permissions.general : SILENCED);
   await runtime.updateCommunity(group.chatId, { state: open ? { closed: null, nightActive: null } : { closed: true } });
+  await announceState(telegram, runtime, group, open);
   await sendLog(telegram, runtime, 'configuracao',
     `#${open ? 'OPEN' : 'CLOSE'} ${open ? '🔓' : '🔒'} <b>Grupo ${open ? 'reaberto' : 'fechado'} pelo painel</b>\n\n`
     + `<b>• Grupo:</b> ${esc(group.name)}\n<b>• Data:</b> ${formatDateTime(new Date())}`);
@@ -63,23 +64,28 @@ async function announce(telegram: Telegram, group: Community, template: string):
   return sendTemplate(telegram, group.chatId, { html, buttons }).then((message) => message.message_id, () => null);
 }
 
+/** Publica o aviso configurado, se houver. O de fechamento fica fixado e sai quando o grupo reabre. */
+async function announceState(telegram: Telegram, runtime: BotRuntime, group: Community, open: boolean): Promise<boolean> {
+  await deleteQuietly(telegram, group.chatId, group.state.closeMessageId);
+  const messageId = await announce(telegram, group, open ? group.config.messages.open : group.config.messages.close);
+  if (messageId && !open) await telegram.pinChatMessage(group.chatId, messageId, { disable_notification: true }).catch(() => undefined);
+  const closeMessageId = open ? null : messageId;
+  if (closeMessageId || group.state.closeMessageId) await runtime.updateCommunity(group.chatId, { state: { closeMessageId } });
+  return Boolean(messageId);
+}
+
 async function startNight(telegram: Telegram, runtime: BotRuntime, group: Community): Promise<void> {
   await setPermissions(telegram, group.chatId, group.config.permissions.nightMode);
   // O estado é gravado antes do aviso, para uma falha no envio não repetir o fechamento a cada minuto.
   await runtime.updateCommunity(group.chatId, { state: { nightActive: true, closed: true } });
-  const closeMessageId = await announce(telegram, group, group.config.messages.close);
-  if (closeMessageId) {
-    await telegram.pinChatMessage(group.chatId, closeMessageId, { disable_notification: true }).catch(() => undefined);
-    await runtime.updateCommunity(group.chatId, { state: { closeMessageId } });
-  }
+  await announceState(telegram, runtime, group, false);
   await logNight(telegram, runtime, group, '🌙', 'Modo noturno ativado');
 }
 
 async function endNight(telegram: Telegram, runtime: BotRuntime, group: Community): Promise<void> {
   await setPermissions(telegram, group.chatId, group.config.permissions.general);
-  await runtime.updateCommunity(group.chatId, { state: { nightActive: null, closed: null, closeMessageId: null } });
-  await deleteQuietly(telegram, group.chatId, group.state.closeMessageId);
-  await announce(telegram, group, group.config.messages.open);
+  await runtime.updateCommunity(group.chatId, { state: { nightActive: null, closed: null } });
+  await announceState(telegram, runtime, group, true);
   await logNight(telegram, runtime, group, '☀️', 'Modo noturno desativado');
 }
 
@@ -111,10 +117,12 @@ export function nightModeCommands(runtime: BotRuntime): Record<string, CommandHa
     const [icon, done, word] = open ? ['🔓', 'reaberto', 'open'] : ['🔒', 'fechado', 'close'];
     if (!groups.length) return replyHtml(ctx, `❌ Use este comando num grupo registrado, ou <code>/${word} all</code> para todos os grupos.`);
     const results: string[] = [];
+    const announced = new Set<number>();
     for (const group of groups) {
       try {
         await setPermissions(ctx.telegram, group.chatId, open ? group.config.permissions.general : SILENCED);
         await runtime.updateCommunity(group.chatId, { state: { closed: open ? null : true } });
+        if (await announceState(ctx.telegram, runtime, group, open)) announced.add(group.chatId);
         results.push(`✅ ${esc(group.name)}`);
       } catch {
         results.push(`❌ ${esc(group.name)}`);
@@ -123,6 +131,8 @@ export function nightModeCommands(runtime: BotRuntime): Record<string, CommandHa
     const failed = results.filter((line) => line.startsWith('❌')).length;
     await sendLog(ctx.telegram, runtime, 'configuracao',
       `#${word.toUpperCase()} ${icon} <b>Grupo ${done}</b>\n\n<b>👮 Admin:</b> ${mentionUser(toUser(ctx.from!))}\n<b>📅 Data:</b> ${formatDateTime(new Date())}\n\n${results.join('\n')}`);
+    // O aviso configurado já respondeu a quem está no próprio grupo.
+    if (groups.length === 1 && announced.has(ctx.chat!.id) && !threadOf(call.message)) return;
     if (groups.length === 1 && !failed) {
       return replyHtml(ctx, `${icon} <b>Grupo ${done}!</b>\n\n${open ? 'As permissões configuradas foram aplicadas.\nUse /close para fechar o grupo novamente.' : 'Todas as permissões foram removidas.\nUse /open para reabrir o grupo.'}`);
     }

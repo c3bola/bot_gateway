@@ -7,9 +7,11 @@ import { esc, formatDateTime, fullName, mention, mentionUser, messageLink } from
 import { sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, editHtml, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
-import { detailsLink, fillTemplate, lift, LogDetails, punish, warnResponse } from './moderation.actions';
+import { requestBanVote } from './ban-votes';
+import { detailsLink, fillTemplate, LogDetails, punish, releasePerson, warnResponse } from './moderation.actions';
 import { isChatAdmin, memberStatus } from './permissions';
 
+export const DIRECT_BAN = '🚫 Só um Super Admin pode banir diretamente.\n\nUse /mute ou /warn, ou peça a um membro do Clubinho que responda à mensagem com /ban para abrir uma votação.';
 const DEFAULT_REASON = 'Violação das regras do grupo';
 const UNITS: Record<string, number> = { m: 1 / 60, h: 1, d: 24 };
 
@@ -32,6 +34,11 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
   const apply = (type: ActionType, verb: string): CommandHandler => async (ctx, call) => {
     const group = await requireGroup(ctx, runtime);
     if (!group) return;
+    // Banir direto é só do Super Admin da aplicação, e a API confere. A equipe que assina o Clubinho pede a votação como qualquer membro.
+    if (type === 'ban' && call.context.role !== 'owner') {
+      if (call.context.isSubscriber && group.config.banVote.status) return requestBanVote(ctx, runtime, group, call.message);
+      return replyHtml(ctx, DIRECT_BAN);
+    }
     const target = targetOf(call);
     if (!target) return replyHtml(ctx, `❌ Por favor, responda à mensagem do usuário que deseja ${verb}.`);
     const { user } = target;
@@ -60,7 +67,8 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     }
     const text = type === 'ban' || result.escalation?.type === 'ban' ? banText
       : `🔇 ${name} foi silenciado ${result.action.expiresAt ? `até ${formatDateTime(result.action.expiresAt)}` : 'por tempo indeterminado'}.\nMotivo: ${esc(result.action.reason)}${detailsLink(result.log)}`;
-    await ctx.telegram.sendMessage(group.chatId, text, sendExtra({ threadId: threadOf(call.message) }));
+    const everywhere = result.clubSuspended ? '\n⭐ Membro do Clubinho: a punição vale em todos os grupos e os benefícios estão suspensos.' : '';
+    await ctx.telegram.sendMessage(group.chatId, text + everywhere, sendExtra({ threadId: threadOf(call.message) }));
   };
 
   const revoke = (type: 'ban' | 'mute', missing: string, done: string): CommandHandler => async (ctx, call) => {
@@ -68,14 +76,14 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     if (!group) return;
     const target = targetOf(call);
     if (!target) return replyHtml(ctx, missing);
-    await runtime.revoke(type, target.user.id, ctx.from!.id, group.chatId);
-    const failed = await lift(ctx.telegram, type, target.user.id, [group.chatId]);
-    if (failed.length) return replyHtml(ctx, '❌ O Telegram recusou a operação. Verifique se tenho permissões adequadas.');
+    const { released, failed } = await releasePerson(ctx.telegram, runtime, type, target.user.id, ctx.from!.id, group.chatId);
+    if (!released) return replyHtml(ctx, '❌ O Telegram recusou a operação, então a punição continua. Verifique se tenho permissões adequadas.');
     const name = mention(target.user.id, fullName(target.user));
     await sendLog(ctx.telegram, runtime, 'liberacao',
       `${type === 'ban' ? '#UNBAN' : '#UNMUTE'} 🔓\n\n<b>👤 Usuário:</b> ${name}\n<b>🆔 ID:</b> <code>${target.user.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>👮 Por:</b> ${mentionUser(toUser(ctx.from!))}`,
       undefined, { outcome: 'reverted', chatId: group.chatId, actorId: ctx.from!.id, targetId: target.user.id });
-    await replyHtml(ctx, `✅ <b>${done}</b>\n\n👤 <b>Usuário:</b> ${name}\n📋 <b>Grupo:</b> ${esc(group.name)}\n👮 <b>Por:</b> ${mentionUser(toUser(ctx.from!))}`);
+    await replyHtml(ctx, `✅ <b>${done}</b>\n\n👤 <b>Usuário:</b> ${name}\n📋 <b>Grupo:</b> ${esc(group.name)}\n👮 <b>Por:</b> ${mentionUser(toUser(ctx.from!))}`
+      + (failed.length ? `\n⚠️ ${failed.length} grupo(s) não responderam. Repita o comando para tentar de novo.` : ''));
   };
 
   return {
@@ -91,10 +99,7 @@ export const extractLinks = (text: string): string[] => [...new Set(text.match(/
 
 export function registerModerationButtons(bot: Telegraf, runtime: BotRuntime): void {
   registerAction(bot, runtime, /^unban_(\d+)_(-?\d+)$/, { command: 'unban', chatId: (match) => Number(match[2]) || undefined }, async (ctx, [, user, chat]) => {
-    const groups = await runtime.groups();
-    const chatIds = Number(chat) ? [Number(chat)] : groups.map((group) => group.chatId);
-    await runtime.revoke('ban', Number(user), ctx.from!.id, Number(chat) || undefined);
-    if ((await lift(ctx.telegram, 'ban', Number(user), chatIds)).length === chatIds.length) {
+    if (!(await releasePerson(ctx.telegram, runtime, 'ban', Number(user), ctx.from!.id, Number(chat) || undefined)).released) {
       return ctx.answerCbQuery('❌ Erro ao desbanir usuário. Verifique se tenho permissões adequadas.', { show_alert: true });
     }
     const message = ctx.callbackQuery?.message;

@@ -82,7 +82,7 @@ export interface ModerationConfig {
     preWarnAction: 'nada' | 'silenciar_perm' | 'silenciar_temp'; preWarnTimeHours: number;
   };
   messages: Record<'welcome' | 'welcomeNight' | 'leave' | 'warn' | 'ban' | 'open' | 'close', string>;
-  welcome: { status: boolean; deletePrevious: boolean };
+  welcome: { status: boolean; deletePrevious: boolean; deleteNative: boolean; mediaType: 'photo' | 'video' | 'animation'; media: string };
   nightMode: { status: boolean; start: string; end: string };
   banVote: { status: boolean; minutes: number; votes: number };
   buttons: { text: string; url: string }[];
@@ -113,7 +113,7 @@ export interface ActionRecord {
   id: string; type: ActionType; source: string; reason: string | null; status: string; groupId: string | null; groupName: string | null;
   moderator: string | null; expiresAt: string | null; createdAt: string;
 }
-export interface ActionOutcome { action: ActionRecord; warnCount: number; warnLimit: number; escalation: ActionRecord | null }
+export interface ActionOutcome { action: ActionRecord; warnCount: number; warnLimit: number; escalation: ActionRecord | null; chatIds: number[]; clubSuspended: boolean }
 export interface NewAction {
   type: ActionType; user: TelegramUser; chatId?: number; moderatorId?: number;
   source: 'manual' | 'auto-warn' | 'auto-ban-blacklist' | 'auto-detection' | 'auto-ban-elsewhere' | 'rules' | 'vip-vote'; reason?: string; durationHours?: number;
@@ -130,6 +130,7 @@ export interface BotEvent {
   chatId?: number | null; actorId?: number | null; targetId?: number | null; reference?: string | null;
   delivery: 'delivered' | 'no_channel' | 'failed' | 'skipped';
   destinationChatId?: number | null; destinationThreadId?: number | null; destinationMessageId?: number | null; deliveryError?: string | null;
+  messageHtml?: string; messageMarkup?: object | null;
 }
 export interface MemberState { userId: string; customTag: string | null; rulesAccepted: boolean; isMutedManually: boolean }
 export interface BlacklistEntry { kind: 'url' | 'word'; pattern: string; reason: string | null; groupId: string | null }
@@ -151,13 +152,15 @@ export interface Giveaway {
 export interface Subscriber {
   id: string; telegramId: number | null; name: string; username: string | null; subscriptionId: number; monthlyAmount: number;
   status: 'Ativo' | 'Expirando' | 'Inativo'; startedAt: string; expiresAt: string; customTag: string | null;
+  /** Punido agora: a assinatura continua, sem nenhum benefício. */
+  isSuspended: boolean; benefits: ClubRights['benefits'];
 }
 export interface QuotaBalance { limit: number; used: number; reserved: number; available: number }
 /** O que a pessoa pode fazer agora, já com o plano e as exceções dela. */
 export interface ClubRights {
   subscriptionId: number; planId: number; planName: string; expiresAt: string; cycleStart: string; renewsAt: string;
   benefits: Record<'acoesPromocionais' | 'tagCustomizada' | 'bypassSlowMode' | 'falarGrupoFechado' | 'opinarDecisoes' | 'divulgacao' | 'votarBan', boolean>;
-  group: QuotaBalance; channel: QuotaBalance;
+  group: QuotaBalance; channel: QuotaBalance; isSuspended: boolean;
 }
 export interface ClubPlan { id: number; name: string; isDefault: boolean; monthlyPrice: number | null; groupQuota: number; channelQuota: number; cycleDays: number }
 export interface Promotion {
@@ -170,7 +173,7 @@ export interface ReserveResult {
 }
 export interface BanVote {
   id: string; status: 'opening' | 'open' | 'executing' | 'approved' | 'failed' | 'expired' | 'vetoed' | 'cancelled'; chatId: number; groupName: string;
-  author: Person; target: Person; messageId: number; text: string | null; required: number; count: number; voterIds: number[]; expiresAt: string;
+  author: Person; target: Person; messageId: number; text: string | null; required: number; count: number; voterIds: number[]; voters: Person[]; expiresAt: string;
   restricted: boolean; priorPermissions: object | null; releasable: boolean; topicChatId: number | null; topicThreadId: number | null; topicMessageId: number | null;
   closedBy: string | null; closeReason: string | null; notices: { telegramUserId: number; messageId: number }[];
 }

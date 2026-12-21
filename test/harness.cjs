@@ -83,6 +83,8 @@ function createBot(id, setup) {
   bot.catch((error) => { throw error; });
   const runtime = new BotRuntime(id);
   require('../dist/core/telegram/lifecycle.js').registerLifecycle(bot, runtime);
+  const { runningBots } = require('../dist/core/running.js');
+  runningBots.set(id, { id, kind: id, telegraf: bot, runtime, status: 'online' });
   for (const schedule of setup(bot, runtime)) void schedule.stop();
   return { bot, runtime };
 }

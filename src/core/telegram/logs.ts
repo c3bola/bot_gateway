@@ -5,12 +5,16 @@ import { BotRuntime } from '../api/runtime';
 import { BotEvent } from '../api/types';
 import { once } from '../cache';
 import { esc } from './html';
-import { sendExtra, withRetry } from './message';
+import { isNotModified, sendExtra, withRetry } from './message';
 
 export interface SentLog { chatId: number; messageId: number }
 /** O que se sabe sobre o acontecimento, para o histórico do painel. */
-export type LogEvent = Pick<BotEvent, 'outcome' | 'chatId' | 'actorId' | 'targetId' | 'reference'> & { summary?: string };
-type Delivery = Pick<BotEvent, 'delivery' | 'destinationChatId' | 'destinationThreadId' | 'destinationMessageId' | 'deliveryError'>;
+export type LogEvent = Pick<BotEvent, 'outcome' | 'chatId' | 'actorId' | 'targetId' | 'reference'> & {
+  summary?: string;
+  /** Texto definitivo, quando ele leva o ID da própria mensagem. */
+  finalText?: (messageId: number) => string;
+};
+type Delivery = Pick<BotEvent, 'delivery' | 'destinationChatId' | 'destinationThreadId' | 'destinationMessageId' | 'deliveryError' | 'messageHtml' | 'messageMarkup'>;
 
 /** Mensagens originais e rastros de erro ficam em <pre> e não entram no histórico. */
 const stripTags = (html: string): string => html.replace(/<pre>[\s\S]*?<\/pre>/g, '').replace(/<[^>]+>/g, '');
@@ -22,7 +26,7 @@ const stripTags = (html: string): string => html.replace(/<pre>[\s\S]*?<\/pre>/g
 export async function sendLog(
   telegram: Telegram, runtime: BotRuntime, kind: string, html: string, markup?: InlineKeyboardMarkup, event: LogEvent = {},
 ): Promise<SentLog | null> {
-  const { summary, ...details } = event;
+  const { summary, finalText, ...details } = event;
   const record = (delivery: Delivery): Promise<void> =>
     runtime.recordEvent({ kind, summary: (summary ?? stripTags(html)).slice(0, 2000) || kind, ...details, ...delivery }).catch((error) => {
       console.error(`[Log] Evento "${kind}" de ${runtime.botId} não foi gravado:`, error instanceof Error ? error.message : error);
@@ -36,7 +40,15 @@ export async function sendLog(
     }
     destination = { destinationChatId: channel.chatId, destinationThreadId: channel.threadId };
     const sent = await withRetry(() => telegram.sendMessage(channel.chatId, html, sendExtra({ threadId: channel.threadId ?? undefined, markup })));
-    await record({ delivery: 'delivered', ...destination, destinationMessageId: sent.message_id });
+    let messageHtml = html;
+    if (finalText) {
+      const complete = finalText(sent.message_id);
+      await telegram.editMessageText(channel.chatId, sent.message_id, undefined, complete, { ...sendExtra({}), reply_markup: markup }).then(() => { messageHtml = complete; }, () => undefined);
+    }
+    // Erros podem ser publicados por outro bot e não são editados pelo painel.
+    await record({
+      delivery: 'delivered', ...destination, destinationMessageId: sent.message_id,
+      ...(kind === 'erro' ? {} : { messageHtml, messageMarkup: markup ?? null }) });
     return { chatId: channel.chatId, messageId: sent.message_id };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -44,6 +56,18 @@ export async function sendLog(
     await record({ delivery: 'failed', ...destination, deliveryError: reason.slice(0, 300) });
     return null;
   }
+}
+
+export interface LogEdit { chatId: number; messageId: number; html: string; markup?: InlineKeyboardMarkup | null }
+
+/** Correção escrita pela equipe no painel. Os botões da mensagem continuam. */
+export async function editLog(telegram: Telegram, { chatId, messageId, html, markup }: LogEdit): Promise<void> {
+  await withRetry(() => telegram.editMessageText(chatId, messageId, undefined, html, { ...sendExtra({}), reply_markup: markup ?? undefined })).catch((error) => {
+    if (isNotModified(error)) return;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw Object.assign(new Error(/can't parse entities/i.test(reason)
+      ? 'O Telegram não aceitou a formatação do texto. Confira se todas as tags foram fechadas.' : `O Telegram recusou a edição: ${reason}`), { statusCode: 502 });
+  });
 }
 
 /** Teste pedido no painel: usa o mesmo destino que o bot usaria. */

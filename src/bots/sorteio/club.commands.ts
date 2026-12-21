@@ -1,12 +1,12 @@
 import { BotRuntime } from '../../core/api/runtime';
 import { CashConfig, CashMonth, CashReport, ClubPlan } from '../../core/api/types';
-import { MAX_TITLE, titleSummary } from '../../core/telegram/clubTitle';
+import { MAX_TITLE, syncClubMember, titleSummary } from '../../core/telegram/clubTitle';
 import { CommandHandler } from '../../core/telegram/commands';
 import { commonValues, sendResponse } from '../../core/telegram/customCommands';
 import { esc, formatDate, formatMoney, mentionUser, saoPauloNow, splitText } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { keyboard, replyHtml, requirePrivate, sendExtra, toUser } from '../../core/telegram/message';
-import { setClubTitle } from './club.access';
+import { keyboard, mediaOf, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, toUser } from '../../core/telegram/message';
+import { parsePayment } from './parse';
 
 const DAY_MS = 86_400_000;
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -14,14 +14,17 @@ const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Jul
 const daysLeft = (date: string): number => Math.round((Date.parse(date) - Date.parse(saoPauloNow().date)) / DAY_MS);
 const monthName = (month: string): string => `${MONTHS[Number(month.slice(5)) - 1]}/${month.slice(0, 4)}`;
 
+const SUB_HELP = '💳 <b>Registrar assinatura</b>\n\nEncaminhe para cá o comprovante enviado pela pessoa e responda a ele com:\n\n• <code>/sub</code> - 30 dias, no valor padrão\n• <code>/sub meses#valor</code> - ex.: <code>/sub 3#9</code>\n'
+  + '• <code>/sub DD/MM/AAAA#DD/MM/AAAA#valor</code> - ex.: <code>/sub 01/12/2026#31/12/2026#3</code>';
+
 export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    assinatura: async (ctx, { context }) => {
+    assinatura: async (ctx) => {
       if (!await requirePrivate(ctx)) return;
-      const subscriber = context.isSubscriber ? (await runtime.subscribers()).find((item) => item.telegramId === ctx.from!.id) : null;
+      const subscriber = (await runtime.subscribers()).find((item) => item.telegramId === ctx.from!.id && item.status !== 'Inativo');
       const rights = subscriber && await runtime.clubRights(ctx.from!.id);
       if (!subscriber) return replyHtml(ctx, '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.');
-      await replyHtml(ctx, `📋 <b>Sua Assinatura</b>\n\n✅ <b>Status:</b> Ativa\n${rights ? `📦 <b>Plano:</b> ${esc(rights.planName)}\n` : ''}📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n⏰ <b>Dias restantes:</b> ${daysLeft(subscriber.expiresAt)}\n💰 <b>Valor mensal:</b> ${formatMoney(subscriber.monthlyAmount)}${subscriber.customTag ? `\n🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : ''}`
+      await replyHtml(ctx, `📋 <b>Sua Assinatura</b>\n\n${subscriber.isSuspended ? '⏸️ <b>Status:</b> Benefícios suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.' : '✅ <b>Status:</b> Ativa'}\n${rights ? `📦 <b>Plano:</b> ${esc(rights.planName)}\n` : ''}📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n⏰ <b>Dias restantes:</b> ${daysLeft(subscriber.expiresAt)}\n💰 <b>Valor mensal:</b> ${formatMoney(subscriber.monthlyAmount)}${subscriber.customTag ? `\n🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : ''}`
         + (rights?.group.limit ? `\n📣 <b>Divulgações nos grupos:</b> ${rights.group.available} de ${rights.group.limit}` : '')
         + (rights?.channel.limit ? `\n📰 <b>No canal de notícias:</b> ${rights.channel.available} de ${rights.channel.limit}` : ''));
     },
@@ -54,6 +57,34 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       for (const part of splitText(report)) await ctx.telegram.sendMessage(ctx.chat!.id, part, sendExtra({}));
     },
 
+    sub: async (ctx, { args, message }) => {
+      if (!await requirePrivate(ctx)) return;
+      const receipt = repliedMessage(message);
+      if (!receipt) return replyHtml(ctx, SUB_HELP);
+      const origin = receipt.forward_origin;
+      if (!origin) return replyHtml(ctx, '❌ <b>O comprovante precisa ser encaminhado do assinante.</b>\n\nPeça que a pessoa envie o comprovante para você, encaminhe para este chat e responda com /sub.');
+      if (!origin.sender_user) return replyHtml(ctx, '❌ <b>Não foi possível identificar o assinante.</b>\n\nA privacidade dele esconde o autor das mensagens encaminhadas. Registre o pagamento pelo painel, em Clubinho.');
+      if (origin.sender_user.is_bot) return replyHtml(ctx, '❌ Um bot não pode ser assinante.');
+      const media = mediaOf(receipt);
+      if (media?.type !== 'photo' && media?.type !== 'document') return replyHtml(ctx, '❌ A mensagem respondida deve ter uma foto ou um arquivo (comprovante).');
+      const payment = parsePayment(args);
+      if (!payment) return replyHtml(ctx, `❌ <b>Formato inválido.</b>\n\n${SUB_HELP}`);
+
+      const user = toUser(origin.sender_user);
+      const { amount = (await runtime.cashConfig()).baseValue, ...period } = payment;
+      const subscriber = await runtime.registerPayment({ ...period, amount, user, requestedBy: ctx.from!.id, receiptFileId: media.fileId, receiptUniqueId: media.uniqueId });
+      const [paid] = await runtime.payments(user.id);
+      const days = Math.round((Date.parse(paid.endDate) - Date.parse(paid.startDate)) / DAY_MS);
+      const details = `👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n📅 <b>Início:</b> ${formatDate(paid.startDate)}\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n`
+        + `⏰ <b>Período:</b> ${days} dias (${paid.months} ${paid.months === 1 ? 'mês' : 'meses'})\n💰 <b>Valor pago:</b> ${formatMoney(paid.amount)} (${formatMoney(paid.amount / paid.months)}/mês)\n💳 <b>Pagamento:</b> PIX`;
+      // O pagamento já está salvo: daqui em diante uma falha do Telegram só vira aviso.
+      const titles = await syncClubMember(user.id).catch(() => null);
+      await sendLog(ctx.telegram, runtime, 'subscription', `💳 <b>Assinatura Registrada</b>\n\n${details}\n👮 <b>Registrado por:</b> ${mentionUser(toUser(ctx.from!))}`,
+        undefined, { actorId: ctx.from!.id, targetId: user.id });
+      const notified = await sendPrivate(ctx.telegram, user.id, `🎉 <b>Assinatura confirmada!</b>\n\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n💰 <b>Valor:</b> ${formatMoney(paid.amount)}\n\n🏷️ Use /settag para escolher o seu título e /assinatura para ver a sua situação.`);
+      await replyHtml(ctx, `✅ <b>Assinatura registrada!</b>\n\n${details}${titles?.failed.length ? `\n\n⚠️ Título não aplicado em: ${titles.failed.map(esc).join(', ')}` : ''}${notified ? '' : '\n\nℹ️ A pessoa ainda não iniciou o bot, então não recebeu o aviso.'}`);
+    },
+
     settag: async (ctx, { args, context }) => {
       if (!await requirePrivate(ctx)) return;
       const user = toUser(ctx.from!);
@@ -61,7 +92,7 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       if (!args) return replyHtml(ctx, '🏷️ <b>Escolha o seu título</b>\n\n<code>/settag SuaTag</code>\n\n<b>Exemplo:</b> <code>/settag Pro Player</code>');
       if (args.length > MAX_TITLE) return replyHtml(ctx, `❌ <b>Tag muito longa!</b>\n\nA sua tem ${args.length} caracteres; o máximo é ${MAX_TITLE}.`);
       await runtime.saveClubTag(user.id, args);
-      const result = await setClubTitle(ctx.telegram, runtime, user.id, args);
+      const result = await syncClubMember(user.id);
       await sendLog(ctx.telegram, runtime, 'basic', `🏷️ <b>Nova Tag Definida</b>\n\n👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n🏷️ <b>Tag:</b> <code>${esc(args)}</code>\n\n${titleSummary(result)}`);
       await replyHtml(ctx, `✅ <b>Tag definida!</b>\n\n🏷️ <b>Sua tag:</b> ${esc(args)}\n\n${titleSummary(result)}`);
     },

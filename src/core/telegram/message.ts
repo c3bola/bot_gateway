@@ -8,7 +8,7 @@ export type IncomingMessage = Message.CommonMessage & {
   text?: string; caption?: string; entities?: Message.TextMessage['entities']; caption_entities?: Message.TextMessage['entities'];
   photo?: { file_id: string; file_unique_id: string }[]; reply_to_message?: IncomingMessage;
   is_topic_message?: boolean; forward_origin?: { type: string; sender_user?: User };
-  new_chat_members?: User[]; left_chat_member?: User;
+  new_chat_members?: User[]; community_chat_joined?: unknown; left_chat_member?: User;
 } & Partial<Record<Exclude<MediaType, 'photo'>, { file_id: string; file_unique_id: string }>>;
 
 export const messageOf = (ctx: Context): IncomingMessage | undefined => ctx.message as IncomingMessage | undefined;
