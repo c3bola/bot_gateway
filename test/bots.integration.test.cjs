@@ -421,6 +421,9 @@ describe('bots com a API', { skip }, () => {
       const calls = await deliver(bot(), update);
       assert.equal(only(calls, 'pinChatMessage')[0].payload.message_id, update.message.message_id);
       assert.match(texts(calls), /Restam <b>2 de 3/);
+      // A resposta vai para o privado de quem divulgou, não para o grupo.
+      const answer = only(calls, 'sendMessage').find((call) => /Restam/.test(call.payload.text));
+      assert.equal(String(answer.payload.chat_id), String(elite.id));
       // O mesmo update de novo não fixa nem gasta outra vez.
       assert.equal(only(await deliver(bot(), update), 'pinChatMessage').length, 0);
       assert.equal((await used(elite)).group.used, 1);

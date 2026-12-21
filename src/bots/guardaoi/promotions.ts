@@ -58,6 +58,16 @@ async function notice(ctx: Context, runtime: BotRuntime, text: string): Promise<
   await runtime.scheduleDeletion(sent.chat.id, sent.message_id, NOTICE_SECONDS, 'notice', ctx.from?.id);
 }
 
+/**
+ * A resposta da divulgação vai para o privado de quem divulgou, para não poluir o grupo.
+ * Só quando o Telegram não deixa (a pessoa nunca iniciou o bot) ela aparece no grupo, e some depois de um minuto.
+ */
+async function tellMember(ctx: Context, runtime: BotRuntime, group: Community, messageId: number, text: string): Promise<void> {
+  const where = `\n\n💬 <b>Grupo:</b> <a href="${messageLink(group.chatId, messageId)}">${esc(group.name)}</a>`;
+  if (await sendPrivate(ctx.telegram, ctx.from!.id, text + where)) return;
+  await notice(ctx, runtime, `${text}\n\n<i>Inicie uma conversa comigo no privado para receber estes avisos lá.</i>`);
+}
+
 /** Fixa e só então gasta a unidade. Verdadeiro quando a mensagem ficou fixada. */
 async function pin(telegram: Telegram, runtime: BotRuntime, promotionId: string, chatId: number, messageId: number): Promise<{ pinned: boolean; failed: boolean }> {
   try {
@@ -80,16 +90,16 @@ const logPin = (telegram: Telegram, runtime: BotRuntime, person: string, userId:
 /** Foto com legenda e hashtag, num grupo oficial. Uma mensagem usa uma unidade, mesmo com várias hashtags. */
 export async function handleGroupPromotion(ctx: Context, runtime: BotRuntime, group: Community, message: IncomingMessage): Promise<void> {
   if (!hasPromotionTag(message)) return;
-  if (!message.photo) return notice(ctx, runtime, '📸 Para divulgar, envie uma <b>foto com legenda</b>. Vídeos e arquivos não são aceitos.');
+  if (!message.photo) return tellMember(ctx, runtime, group, message.message_id, '📸 Para divulgar, envie uma <b>foto com legenda</b>. Vídeos e arquivos não são aceitos.');
   const user = toUser(message.from!);
   const { message_id: messageId } = message;
   const reserved = await runtime.reserveGroupPromotion({ user, chatId: group.chatId, messageId, caption: message.caption!.slice(0, 1024) });
   if (reserved.outcome === 'duplicate') return;
-  if (reserved.outcome !== 'reserved') return notice(ctx, runtime, refusalText(reserved, 'group'));
+  if (reserved.outcome !== 'reserved') return tellMember(ctx, runtime, group, messageId, refusalText(reserved, 'group'));
   const { pinned, failed } = await pin(ctx.telegram, runtime, reserved.promotionId!, group.chatId, messageId);
   if (pinned || failed) await logPin(ctx.telegram, runtime, mentionUser(user), user.id, group.name, group.chatId, messageId, pinned, message.caption!);
   const { available, limit } = reserved.rights!.group;
-  await notice(ctx, runtime, pinned ? `📌 Divulgação fixada! Restam <b>${available} de ${limit}</b> neste ciclo.`
+  await tellMember(ctx, runtime, group, messageId, pinned ? `📌 Divulgação fixada! Restam <b>${available} de ${limit}</b> neste ciclo.`
     : failed ? '❌ Não consegui fixar a mensagem, então o seu saldo não foi gasto. A equipe já foi avisada.'
       : '⏳ O Telegram não confirmou a fixação. Vou tentar de novo em instantes.');
 }
@@ -236,6 +246,10 @@ export async function settlePromotions(telegram: Telegram, runtime: BotRuntime):
   const { pins, uncertain, expired } = await runtime.duePromotions();
   for (const promotion of pins) {
     const { pinned, failed } = await pin(telegram, runtime, promotion.id, promotion.chatId, promotion.messageId);
+    if (pinned && promotion.user.telegramId) {
+      // A pessoa ouviu "vou tentar de novo": avisa que deu certo.
+      await sendPrivate(telegram, promotion.user.telegramId, `📌 Divulgação fixada${promotion.groupName ? ` em <b>${esc(promotion.groupName)}</b>` : ''}! <a href="${messageLink(promotion.chatId, promotion.messageId)}">Ver mensagem</a>`);
+    }
     if (pinned || failed) {
       await logPin(telegram, runtime, mentionPerson(promotion.user), promotion.user.telegramId!, promotion.groupName ?? '', promotion.chatId, promotion.messageId, pinned, promotion.caption ?? '');
     }
