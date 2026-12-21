@@ -177,7 +177,36 @@ export interface BanVote {
   restricted: boolean; priorPermissions: object | null; releasable: boolean; topicChatId: number | null; topicThreadId: number | null; topicMessageId: number | null;
   closedBy: string | null; closeReason: string | null; notices: { telegramUserId: number; messageId: number }[];
 }
-export interface Payment { id: number; amount: number; months: number; startDate: string; endDate: string; paymentMethod: string; paidAt: string }
+export interface Payment {
+  id: number; amount: number; months: number; startDate: string; endDate: string; paymentMethod: string; paidAt: string;
+  planName?: string | null; isAutomatic?: boolean; planPending?: boolean; mpPaymentId?: string | null;
+}
+export interface MercadoPagoProfile {
+  userId: string; fullName: string; cpfMasked: string; email: string | null; updatedAt: string;
+}
+export interface MercadoPagoMonthOption { months: number; totalPrice: number }
+export interface MercadoPagoPlanOption {
+  planId: number; planCode: string; planName: string; monthlyPrice: number; maxMonths: number;
+  groupQuota: number; channelQuota: number; cycleDays: number; description: string;
+  monthOptions: MercadoPagoMonthOption[];
+}
+export interface MercadoPagoChooseResult {
+  paymentRecordId: string; mpPaymentId: string; amount: number; months: number; planId: number; planName: string;
+  startDate: string; endDate: string; isAutomatic: boolean; subscriber: Subscriber;
+}
+export interface MercadoPagoSupportResult {
+  paymentRecordId: string; mpPaymentId: string; amount: number; payerName: string | null; planPending: boolean;
+  ticketCreated: boolean; ticket: Ticket; supportBotId: string; supportBotUsername: string;
+}
+export interface MercadoPagoNotifyPayload {
+  paymentRecordId: string; mpPaymentId: string; amount: number; payerName: string; payerCpf: string | null;
+  user: { id: string; telegramId: number; name: string; username: string | null };
+  options: MercadoPagoPlanOption[];
+}
+export interface MercadoPagoUnmatchedPayload {
+  paymentRecordId: string; mpPaymentId: string; amount: number; status: 'unmatched' | 'ambiguous' | 'refunded';
+  payerName: string | null; payerCpf: string | null; payerEmail: string | null;
+}
 export interface CashMonth {
   month: string; subscribers: number; income: number; raffleIncome: number; raffleCosts: number; raffleBalance: number; communityIncome: number;
 }

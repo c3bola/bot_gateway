@@ -4,10 +4,11 @@ import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.ac
 import { applyCurrentPermissions, setGroupStateFromPanel } from '../bots/guardaoi/nightmode';
 import { closeTicketFromPanel, replyTicketFromPanel } from '../bots/guardaoi/support';
 import { announceResult, notifySubscribers, publishGiveaway } from '../bots/sorteio/giveaway.messages';
+import { notifyMercadoPagoPix, notifyMercadoPagoUnmatched } from '../bots/sorteio/mp.payments';
 import { revokeSubscription } from '../bots/sorteio/club.access';
 import { runInBackground } from '../bots/sorteio/background';
 import { CacheScope } from './api/runtime';
-import { Giveaway, Ticket } from './api/types';
+import { Giveaway, MercadoPagoNotifyPayload, MercadoPagoUnmatchedPayload, Ticket } from './api/types';
 import { BotRegistry } from './BotRegistry';
 import { requireGatewaySecret } from './internalAuth';
 import { BotRuntimeStatus, RunningBot } from './running';
@@ -133,6 +134,17 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       return { ok: true };
     });
     withRaffleBot('/internal/subscriptions/sync', () => syncAllClub({ removeFormer: true }));
+
+    // Integração Mercado Pago (alerta no grupo de atendimento + opções no privado via SorteioFnbrBot)
+    routes.post<{ Body: MercadoPagoNotifyPayload }>('/internal/mercado-pago/notify', async (request, reply) => {
+      const sorteioBot = bots.owner('sorteio');
+      if (!sorteioBot) return unavailable(reply, 'de sorteios');
+      const guardaoiBot = bots.owner('guardaoi');
+      return notifyMercadoPagoPix(sorteioBot, guardaoiBot, request.body);
+    });
+    routes.post<{ Body: MercadoPagoUnmatchedPayload }>('/internal/mercado-pago/unmatched', async (request) => {
+      return notifyMercadoPagoUnmatched(bots.owner('guardaoi'), bots.owner('sorteio'), request.body);
+    });
 
     // Cargos do Clubinho: envolvem vários bots e muitas chamadas, por isso a API não espera o fim.
     routes.post<{ Body: { chatId: number } }>('/internal/club/sync-group', async ({ body }) => {

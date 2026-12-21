@@ -7,20 +7,32 @@ import { syncAllClub } from '../../core/telegram/clubTitle';
 import { registerCommands } from '../../core/telegram/commands';
 import { formatDate, mentionPerson, saoPauloNow } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { replyHtml, sendPrivate, sleep } from '../../core/telegram/message';
+import { messageOf, replyHtml, sendPrivate, sleep } from '../../core/telegram/message';
 import { revokeSubscription } from './club.access';
 import { clubCommands } from './club.commands';
 import { generalCommands } from './general.commands';
 import { giveawayCommands, registerGiveawayButtons } from './giveaway.commands';
+import { registerMercadoPagoPaymentButtons } from './mp.payments';
+import { handleMercadoPagoRegistrationMessage, mercadoPagoCommands, registerMercadoPagoRegistrationButtons } from './mp.registration';
 
 const ROUTINE_TIME = '06:00';
 const TWO_DAYS = 2 * 86_400;
 
 export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
-  registerCommands(bot, runtime, { ...giveawayCommands(runtime), ...clubCommands(runtime), ...generalCommands(runtime) }, {
+  registerCommands(bot, runtime, {
+    ...giveawayCommands(runtime), ...clubCommands(runtime), ...generalCommands(runtime), ...mercadoPagoCommands(runtime),
+  }, {
     onAdminOnly: (ctx) => replyHtml(ctx, '❌ Apenas administradores podem usar este comando!'),
   });
   registerGiveawayButtons(bot, runtime);
+  registerMercadoPagoRegistrationButtons(bot, runtime);
+  registerMercadoPagoPaymentButtons(bot, runtime);
+
+  bot.on('message', async (ctx) => {
+    const message = messageOf(ctx);
+    if (!message) return;
+    await handleMercadoPagoRegistrationMessage(ctx, runtime, message);
+  });
 
   // Duas instâncias avisariam o mesmo assinante duas vezes.
   if (runtime.isCopy) return [];
