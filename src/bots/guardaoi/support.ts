@@ -41,16 +41,16 @@ async function inviteUser(ctx: Context, runtime: BotRuntime, ticket: Ticket): Pr
 }
 
 /** Destino do tipo pedido; sem ele, o grupo geral da equipe ou qualquer outro destino de atendimento. */
-async function destinations(runtime: BotRuntime, type: string): Promise<Channel[]> {
+export async function supportDestinations(runtime: BotRuntime, type: string): Promise<Channel[]> {
   const channels = (await runtime.channels()).filter((channel) => channel.purpose.startsWith('ticket:'));
   const rank = ({ purpose }: Channel) => purpose === `ticket:${type}` ? 0 : purpose === 'ticket:adms' ? 1 : 2;
   return channels.sort((a, b) => rank(a) - rank(b));
 }
 
 /** Publica o ticket no grupo da equipe. Nulo quando nenhum destino aceitou: o ticket continua aberto e é respondido pelo painel. */
-async function announceTicket(telegram: Telegram, runtime: BotRuntime, ticket: Ticket, user: TelegramUser): Promise<Ticket | null> {
-  const text = `🆕 <b>Novo Ticket de Atendimento</b>\n\n🆔 Ticket: ${tag(ticket)}\n👤 Usuário: ${mentionUser(user)}${user.username ? ` (@${user.username})` : ''}\n🆔 UserID: <code>${user.id}</code>\n📋 Tipo: ${label(ticket)}\n📅 Data: ${formatDateTime(new Date())}`;
-  for (const { chatId, threadId, purpose } of await destinations(runtime, ticket.type)) {
+export async function announceTicket(telegram: Telegram, runtime: BotRuntime, ticket: Ticket, user: TelegramUser, extraHtml?: string): Promise<Ticket | null> {
+  const text = `🆕 <b>Novo Ticket de Atendimento</b>\n\n🆔 Ticket: ${tag(ticket)}\n👤 Usuário: ${mentionUser(user)}${user.username ? ` (@${user.username})` : ''}\n🆔 UserID: <code>${user.id}</code>\n📋 Tipo: ${label(ticket)}\n📅 Data: ${formatDateTime(new Date())}${extraHtml ? `\n\n${extraHtml}` : ''}`;
+  for (const { chatId, threadId, purpose } of await supportDestinations(runtime, ticket.type)) {
     const notice = await withRetry(() => telegram.sendMessage(chatId, text,
       sendExtra({ threadId: threadId ?? undefined, markup: ticketButtons(ticket.id, '🔗 Criar Link de Atendimento') }))).catch((error) => {
       console.warn(`[Atendimento] ${purpose} recusou o ticket ${ticket.id}:`, error instanceof Error ? error.message : error);

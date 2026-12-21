@@ -2,7 +2,7 @@ import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
   ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubRights, Community, CommunityPatch,
-  Extra, Giveaway, MembershipReport, MemberState, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TelegramChat, TelegramUser, Ticket,
+  Extra, Giveaway, MembershipReport, MemberState, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
 const query = (values: Record<string, string | number | undefined>): string => {
@@ -369,6 +369,27 @@ export class BotRuntime {
 
   setCashValue(field: 'baseValue' | 'rafflePercent' | 'communityPercent', value: number): Promise<CashConfig> {
     return this.call('PATCH', '/cash/config', { field, value });
+  }
+
+  // ---- Mercado Pago (cadastro prévio e escolha de plano PIX) ----
+  async mercadoPagoProfile(telegramUserId: number): Promise<MercadoPagoProfile | null> {
+    return (await orNull(this.call<{ profile: MercadoPagoProfile | null }>('GET', `/mercado-pago/profile/${telegramUserId}`)))?.profile ?? null;
+  }
+
+  saveMercadoPagoProfile(input: { user: TelegramUser; fullName: string; cpf: string; email?: string | null }): Promise<MercadoPagoProfile> {
+    return this.call('PUT', '/mercado-pago/profile', input);
+  }
+
+  deleteMercadoPagoProfile(telegramUserId: number): Promise<{ deleted: boolean }> {
+    return this.call('DELETE', `/mercado-pago/profile/${telegramUserId}`);
+  }
+
+  chooseMercadoPagoPlan(paymentId: string, telegramUserId: number, planId: number, months: number): Promise<MercadoPagoChooseResult> {
+    return this.call('POST', `/mercado-pago/payments/${encodeURIComponent(paymentId)}/choose`, { telegramUserId, planId, months });
+  }
+
+  requestMercadoPagoSupport(paymentId: string, telegramUserId: number): Promise<MercadoPagoSupportResult> {
+    return this.call('POST', `/mercado-pago/payments/${encodeURIComponent(paymentId)}/support`, { telegramUserId });
   }
 
   // ---- Arquivos ----
