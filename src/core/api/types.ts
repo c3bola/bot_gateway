@@ -159,7 +159,7 @@ export interface QuotaBalance { limit: number; used: number; reserved: number; a
 /** O que a pessoa pode fazer agora, já com o plano e as exceções dela. */
 export interface ClubRights {
   subscriptionId: number; planId: number; planName: string; expiresAt: string; cycleStart: string; renewsAt: string;
-  benefits: Record<'acoesPromocionais' | 'tagCustomizada' | 'bypassSlowMode' | 'falarGrupoFechado' | 'opinarDecisoes' | 'divulgacao' | 'votarBan', boolean>;
+  benefits: Record<'acoesPromocionais' | 'tagCustomizada' | 'bypassSlowMode' | 'falarGrupoFechado' | 'opinarDecisoes' | 'divulgacao' | 'votarBan' | 'publicarCombos', boolean>;
   group: QuotaBalance; channel: QuotaBalance; isSuspended: boolean;
 }
 export interface ClubPlan { id: number; name: string; isDefault: boolean; monthlyPrice: number | null; groupQuota: number; channelQuota: number; cycleDays: number }
