@@ -14,7 +14,7 @@ const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Jul
 const daysLeft = (date: string): number => Math.round((Date.parse(date) - Date.parse(saoPauloNow().date)) / DAY_MS);
 const monthName = (month: string): string => `${MONTHS[Number(month.slice(5)) - 1]}/${month.slice(0, 4)}`;
 
-const SUB_HELP = '💳 <b>Registrar assinatura</b>\n\nEncaminhe para cá o comprovante enviado pela pessoa e responda a ele com:\n\n• <code>/sub</code> - 30 dias, no valor padrão\n• <code>/sub meses#valor</code> - ex.: <code>/sub 3#9</code>\n'
+const SUB_HELP = '💳 <b>Registrar assinatura</b>\n\nEncaminhe para cá o comprovante enviado pela pessoa e responda a ele com:\n\n• <code>/sub</code> - 30 dias, no valor do plano da pessoa\n• <code>/sub meses#valor</code> - ex.: <code>/sub 3#9</code>\n'
   + '• <code>/sub DD/MM/AAAA#DD/MM/AAAA#valor</code> - ex.: <code>/sub 01/12/2026#31/12/2026#3</code>';
 
 export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler> {
@@ -73,8 +73,7 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       if (!payment) return replyHtml(ctx, `❌ <b>Formato inválido.</b>\n\n${SUB_HELP}`);
 
       const user = toUser(origin.sender_user);
-      const { amount = (await runtime.cashConfig()).baseValue, ...period } = payment;
-      const subscriber = await runtime.registerPayment({ ...period, amount, user, requestedBy: ctx.from!.id, receiptFileId: media.fileId, receiptUniqueId: media.uniqueId });
+      const subscriber = await runtime.registerPayment({ ...payment, user, requestedBy: ctx.from!.id, receiptFileId: media.fileId, receiptUniqueId: media.uniqueId });
       const [paid] = await runtime.payments(user.id);
       const days = Math.round((Date.parse(paid.endDate) - Date.parse(paid.startDate)) / DAY_MS);
       const details = `👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n📅 <b>Início:</b> ${formatDate(paid.startDate)}\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n`
