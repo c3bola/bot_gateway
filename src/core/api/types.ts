@@ -172,7 +172,8 @@ export interface ReserveResult {
   outcome: 'reserved' | 'duplicate' | 'not_official' | 'not_subscriber' | 'benefit_off' | 'not_in_plan' | 'no_balance'; promotionId: string | null; rights: ClubRights | null;
 }
 export interface BanVote {
-  id: string; status: 'opening' | 'open' | 'executing' | 'approved' | 'failed' | 'expired' | 'vetoed' | 'cancelled'; chatId: number; groupName: string;
+  /** `report`: chamado aos administradores, sem pedido de votação e sem silenciar a pessoa. */
+  id: string; kind: 'request' | 'report'; status: 'opening' | 'open' | 'executing' | 'approved' | 'failed' | 'expired' | 'vetoed' | 'cancelled'; chatId: number; groupName: string;
   author: Person; target: Person; messageId: number; text: string | null; required: number; count: number; voterIds: number[]; voters: Person[]; expiresAt: string;
   restricted: boolean; priorPermissions: object | null; releasable: boolean; topicChatId: number | null; topicThreadId: number | null; topicMessageId: number | null;
   closedBy: string | null; closeReason: string | null; notices: { telegramUserId: number; messageId: number }[];

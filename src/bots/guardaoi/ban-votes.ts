@@ -2,14 +2,15 @@ import { Context, Telegraf, Telegram } from 'telegraf';
 import type { ChatPermissions, InlineKeyboardMarkup } from 'telegraf/types';
 import { ApiError } from '../../core/api/client';
 import { BotRuntime } from '../../core/api/runtime';
-import { BanVote, Channel, Community } from '../../core/api/types';
+import { BanVote, Channel, Community, TelegramUser } from '../../core/api/types';
 import { demoteIn } from '../../core/telegram/clubTitle';
 import { describeError, registerAction } from '../../core/telegram/commands';
 import { esc, formatDateTime, fullName, mentionPerson, mentionUser, messageLink } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, IncomingMessage, isPermanent, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser, withRetry } from '../../core/telegram/message';
-import { carryOut, punish } from './moderation.actions';
+import { carryOut, punish, Suspect, suspectOf } from './moderation.actions';
 import { isChatAdmin, isMember, memberStatus, release, restrict, SILENCED } from './permissions';
+import { rulesChannel } from './rules';
 
 const TOPIC = 'clube:votacao';
 const TOPIC_NAME = '🗳️ Votações';
@@ -38,6 +39,19 @@ async function votingTopic(telegram: Telegram, runtime: BotRuntime): Promise<Cha
 
 // ---- Textos ----
 
+/** Chamado aos administradores: ninguém pediu votação, então o texto pede para conferir antes de votar. */
+const reportText = (vote: BanVote, rulesUrl: string | null, status?: string): string => [
+  '🚨 <b>Chamaram os administradores</b>', '',
+  `${mentionPerson(vote.author)} chamou a equipe em <b>${esc(vote.groupName)}</b> e pode ser uma infração.`,
+  'ℹ️ <b>Ninguém pediu uma votação:</b> este é um aviso para o Clubinho conferir.', '',
+  `👤 <b>Pessoa:</b> ${mentionPerson(vote.target)} (<code>${vote.target.telegramId}</code>)`, ...(vote.text ? [`💬 <b>Mensagem:</b> <i>${esc(vote.text)}</i>`] : []),
+  `🔗 <a href="${messageLink(vote.chatId, vote.messageId)}">Ver a mensagem denunciada</a>`, ...(rulesUrl ? [`📜 <a href="${esc(rulesUrl)}">Regras da comunidade</a>`] : []), '',
+  status ?? `Verifique e, se for algo contra as regras, use o botão para votar.\n⏳ Até ${formatDateTime(vote.expiresAt)} · são necessários <b>${vote.required} votos</b>. A pessoa não foi silenciada.`,
+].join('\n');
+
+const describeVote = async (telegram: Telegram, runtime: BotRuntime, vote: BanVote, status?: string): Promise<string> => vote.kind === 'report'
+  ? reportText(vote, (await rulesChannel(telegram, runtime).catch(() => null))?.url ?? null, status) : voteText(vote, status);
+
 const voteText = (vote: BanVote, status?: string): string => [
   '🗳️ <b>Votação de banimento</b>', '',
   `👤 <b>Pessoa:</b> ${mentionPerson(vote.target)} (<code>${vote.target.telegramId}</code>)`, `💬 <b>Grupo:</b> ${esc(vote.groupName)}`, `🙋 <b>Pedido por:</b> ${mentionPerson(vote.author)}`,
@@ -46,7 +60,7 @@ const voteText = (vote: BanVote, status?: string): string => [
 ].join('\n');
 
 const voteButton = (vote: BanVote) => button(`🚫 Votar pelo banimento (${Math.min(vote.count, vote.required)}/${vote.required})`, `vb_yes_${vote.id}`);
-const topicKeyboard = (vote: BanVote): InlineKeyboardMarkup => keyboard([[voteButton(vote)], [button('🛡️ Vetar (equipe)', `vb_veto_${vote.id}_${vote.chatId}`)]]);
+const topicKeyboard = (vote: BanVote): InlineKeyboardMarkup => keyboard([[voteButton(vote)], [button(vote.kind === 'report' ? '🛡️ Encerrar (equipe)' : '🛡️ Vetar (equipe)', `vb_veto_${vote.id}_${vote.chatId}`)]]);
 
 // ---- Silêncio temporário ----
 
@@ -98,12 +112,13 @@ async function unmute(telegram: Telegram, runtime: BotRuntime, vote: BanVote): P
 /** `/ban` de um assinante em resposta a uma mensagem: pede a votação, sem punir ninguém diretamente. */
 export async function requestBanVote(ctx: Context, runtime: BotRuntime, group: Community, message: IncomingMessage): Promise<unknown> {
   const { telegram } = ctx;
-  const suspect = repliedMessage(message);
+  const replied = repliedMessage(message);
   const say = (text: string) => replyHtml(ctx, text);
-  if (!suspect) return say('🗳️ Para pedir uma votação, responda com /ban à mensagem da pessoa.');
-  if (!suspect.from || suspect.from.is_bot || suspect.sender_chat) return say('❌ Não é possível votar contra bots, canais ou administradores.');
+  if (!replied) return say('🗳️ Para pedir uma votação, responda com /ban à mensagem da pessoa.');
+  const suspect = await suspectOf(ctx, group, replied);
+  if (!suspect) return say('❌ Não é possível votar contra bots, canais ou administradores.\n\n💡 Responda à mensagem da própria pessoa ou à de boas-vindas dela.');
   const author = toUser(message.from!);
-  const target = toUser(suspect.from);
+  const target = suspect.user;
 
   let topic: Channel | null;
   try {
@@ -125,7 +140,7 @@ export async function requestBanVote(ctx: Context, runtime: BotRuntime, group: C
   if (await settleConflict(ctx, runtime, group, message, suspect)) return;
 
   const { vote, voterIds } = await runtime.createBanVote({
-    author, target, chatId: group.chatId, messageId: suspect.message_id, text: (suspect.text ?? suspect.caption)?.slice(0, 500) ?? null });
+    author, target, chatId: group.chatId, messageId: suspect.messageId, text: suspect.text });
   try {
     await mute(telegram, runtime, vote);
   } catch (error) {
@@ -146,8 +161,8 @@ export async function requestBanVote(ctx: Context, runtime: BotRuntime, group: C
 }
 
 /** Entre dois assinantes não há votação: os dois ficam em silêncio até a equipe resolver no atendimento. */
-async function settleConflict({ telegram, me }: Context, runtime: BotRuntime, group: Community, message: IncomingMessage, suspect: IncomingMessage): Promise<boolean> {
-  const people = [toUser(message.from!), toUser(suspect.from!)];
+async function settleConflict({ telegram, me }: Context, runtime: BotRuntime, group: Community, message: IncomingMessage, suspect: Suspect): Promise<boolean> {
+  const people = [toUser(message.from!), suspect.user];
   const { isConflict, outcomes } = await runtime.clubConflict(people[0], people[1], group.chatId);
   if (!isConflict) return false;
   const refused: string[] = [];
@@ -157,7 +172,7 @@ async function settleConflict({ telegram, me }: Context, runtime: BotRuntime, gr
     const { failed } = await carryOut(telegram, runtime, outcome, { chatId: group.chatId }, {
       userId: person.id, name: fullName(person), username: person.username, by: 'Sistema',
       note: `<b>• Denúncia:</b> ${index ? 'recebida de' : 'feita contra'} ${mentionUser(other)}`,
-      originalText: index ? suspect.text ?? suspect.caption : undefined,
+      originalText: index ? suspect.text ?? undefined : undefined,
     });
     if (failed) refused.push(mentionUser(person));
   }
@@ -168,8 +183,39 @@ async function settleConflict({ telegram, me }: Context, runtime: BotRuntime, gr
   return true;
 }
 
+/**
+ * Alguém chamou os administradores: leva o caso ao tópico das votações para o Clubinho conferir. Não silencia ninguém nem escreve no
+ * privado dos votantes. Nulo quando não há votação neste grupo ou para este caso; o chamado à equipe não depende disto.
+ */
+export async function openReport(telegram: Telegram, runtime: BotRuntime, group: Community, author: TelegramUser, suspect: Suspect): Promise<BanVote | null> {
+  if (!group.config.banVote.status || group.isVip) return null;
+  try {
+    const topic = await votingTopic(telegram, runtime);
+    if (!topic) return null;
+    const { isNew, vote } = await runtime.createBanVote({
+      author, target: suspect.user, chatId: group.chatId, messageId: suspect.messageId, text: suspect.text, kind: 'report' });
+    if (!isNew) return vote;
+    const opened = await publish(telegram, runtime, vote, topic);
+    if (opened) await sendLog(telegram, runtime, 'votacao',
+      `#CHAMADO 🚨 <b>Clubinho avisado</b>\n\n<b>👤 Pessoa:</b> ${mentionUser(suspect.user)}\n<b>🆔 ID:</b> <code>${suspect.user.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>🙋 Chamado por:</b> ${mentionUser(author)}\n<b>⏳ Até:</b> ${formatDateTime(opened.expiresAt)}`,
+      undefined, { outcome: 'pending', chatId: group.chatId, actorId: author.id, targetId: suspect.user.id, reference: vote.id });
+    return opened;
+  } catch (error) {
+    // Limite diário, assinante ou alguém da equipe: a API recusa a votação e só o chamado vale.
+    if (!(error instanceof ApiError && error.isUserFacing)) console.error('[Votação] Chamado sem conferência do Clubinho:', describe(error));
+    return null;
+  }
+}
+
+/** A equipe resolveu ou quem chamou desistiu. Uma votação que já terminou não é erro. */
+export async function cancelReport(telegram: Telegram, runtime: BotRuntime, voteId: string, outcome: Outcome): Promise<void> {
+  const closed = await closeVote(runtime, voteId, outcome);
+  if (closed) await conclude(telegram, runtime, closed);
+}
+
 async function publish(telegram: Telegram, runtime: BotRuntime, vote: BanVote, channel: Channel): Promise<BanVote | null> {
-  const send = (to: Channel) => withRetry(() => telegram.sendMessage(to.chatId, voteText(vote), sendExtra({ threadId: to.threadId ?? undefined, markup: topicKeyboard(vote) })));
+  const text = await describeVote(telegram, runtime, vote);
+  const send = (to: Channel) => withRetry(() => telegram.sendMessage(to.chatId, text, sendExtra({ threadId: to.threadId ?? undefined, markup: topicKeyboard(vote) })));
   let topic = channel;
   try {
     const sent = await send(topic).catch(async (error) => {
@@ -197,7 +243,7 @@ async function notifyVoters({ telegram }: Context, runtime: BotRuntime, vote: Ba
 }
 
 async function abort(telegram: Telegram, runtime: BotRuntime, vote: BanVote, reason: string, error?: unknown): Promise<void> {
-  const closed = await closeVote(runtime, vote, { status: 'cancelled', reason });
+  const closed = await closeVote(runtime, vote.id, { status: 'cancelled', reason });
   if (closed) await unmute(telegram, runtime, closed);
   await sendLog(telegram, runtime, 'erro', `⚠️ <b>Votação cancelada</b>\n\n<b>👤 Pessoa:</b> ${mentionPerson(vote.target)}\n<b>📋 Grupo:</b> ${esc(vote.groupName)}\n<b>Motivo:</b> ${esc(reason)}${error ? `\n<code>${esc(describe(error))}</code>` : ''}`,
     undefined, { outcome: 'failed', chatId: vote.chatId, targetId: vote.target.telegramId, reference: vote.id });
@@ -208,8 +254,8 @@ async function abort(telegram: Telegram, runtime: BotRuntime, vote: BanVote, rea
 type Outcome = Parameters<BotRuntime['closeBanVote']>[1];
 
 /** Nulo quando outra execução já encerrou a votação: quem perdeu a corrida não mexe em mais nada. */
-async function closeVote(runtime: BotRuntime, vote: BanVote, outcome: Outcome): Promise<BanVote | null> {
-  return runtime.closeBanVote(vote.id, outcome).catch((error) => {
+async function closeVote(runtime: BotRuntime, voteId: string, outcome: Outcome): Promise<BanVote | null> {
+  return runtime.closeBanVote(voteId, outcome).catch((error) => {
     if (error instanceof ApiError && error.status === 409) return null;
     throw error;
   });
@@ -218,8 +264,8 @@ async function closeVote(runtime: BotRuntime, vote: BanVote, outcome: Outcome): 
 const CLOSED: Record<string, (vote: BanVote) => string> = {
   approved: (vote) => `🚫 <b>Pessoa banida</b> com ${vote.count} votos do Clubinho. A revisão é feita pelo atendimento.`,
   expired: (vote) => `⌛ <b>Encerrada sem banimento:</b> ${vote.count} de ${vote.required} votos no prazo.`,
-  vetoed: (vote) => `🛡️ <b>Vetada pela equipe</b>${vote.closedBy ? ` (${esc(vote.closedBy)})` : ''}.`,
-  cancelled: (vote) => `✖️ <b>Cancelada:</b> ${esc(vote.closeReason ?? '')}`,
+  vetoed: (vote) => `🛡️ <b>${vote.kind === 'report' ? 'Encerrado' : 'Vetada'} pela equipe</b>${vote.closedBy ? ` (${esc(vote.closedBy)})` : ''}.`,
+  cancelled: (vote) => `✖️ <b>${vote.kind === 'report' ? 'Encerrado' : 'Cancelada'}:</b> ${esc(vote.closeReason ?? '')}`,
   failed: () => '⚠️ <b>Aprovada, mas o Telegram recusou o banimento.</b> A equipe foi avisada.',
 };
 
@@ -227,21 +273,24 @@ const CLOSED: Record<string, (vote: BanVote) => string> = {
 async function conclude(telegram: Telegram, runtime: BotRuntime, vote: BanVote): Promise<void> {
   if (vote.status !== 'approved') await unmute(telegram, runtime, vote);
   const status = CLOSED[vote.status](vote);
+  const isReport = vote.kind === 'report';
+  const text = await describeVote(telegram, runtime, vote, status);
   const messages = [...(vote.topicChatId && vote.topicMessageId ? [{ chatId: vote.topicChatId, messageId: vote.topicMessageId }] : []),
     ...vote.notices.map((notice) => ({ chatId: notice.telegramUserId, messageId: notice.messageId }))];
   for (const { chatId, messageId } of messages) {
-    await withRetry(() => telegram.editMessageText(chatId, messageId, undefined, voteText(vote, status), sendExtra({}))).catch(() => undefined);
+    await withRetry(() => telegram.editMessageText(chatId, messageId, undefined, text, sendExtra({}))).catch(() => undefined);
   }
-  await telegram.sendMessage(vote.chatId, vote.status === 'approved'
-    ? `🚫 ${mentionPerson(vote.target)} foi banido por votação do Clubinho (pedido mais ${vote.count} votos). Para pedir revisão, use /atendimento no privado do bot.`
+  // No grupo ninguém foi avisado da conferência de um chamado: só o banimento é notícia lá.
+  if (!isReport || vote.status === 'approved') await telegram.sendMessage(vote.chatId, vote.status === 'approved'
+    ? `🚫 ${mentionPerson(vote.target)} foi banido por votação do Clubinho (${isReport ? '' : 'pedido mais '}${vote.count} votos). Para pedir revisão, use /atendimento no privado do bot.`
     : `🗳️ A votação sobre ${mentionPerson(vote.target)} terminou sem banimento.`, sendExtra({})).catch(() => undefined);
   await sendLog(telegram, runtime, 'votacao',
-    `#VOTACAO 🗳️ <b>Votação encerrada</b>\n\n<b>👤 Pessoa:</b> ${mentionPerson(vote.target)}\n<b>📋 Grupo:</b> ${esc(vote.groupName)}\n<b>🗳️ Votos:</b> ${vote.count} de ${vote.required}\n<b>🙋 Pedido por:</b> ${mentionPerson(vote.author)}\n<b>✅ Aprovaram:</b> ${vote.voters.map(mentionPerson).join(', ') || 'ninguém'}\n<b>Desfecho:</b> ${status}`,
+    `${isReport ? '#CHAMADO 🚨 <b>Conferência encerrada</b>' : '#VOTACAO 🗳️ <b>Votação encerrada</b>'}\n\n<b>👤 Pessoa:</b> ${mentionPerson(vote.target)}\n<b>📋 Grupo:</b> ${esc(vote.groupName)}\n<b>🗳️ Votos:</b> ${vote.count} de ${vote.required}\n<b>🙋 ${isReport ? 'Chamado' : 'Pedido'} por:</b> ${mentionPerson(vote.author)}\n<b>✅ Aprovaram:</b> ${vote.voters.map(mentionPerson).join(', ') || 'ninguém'}\n<b>Desfecho:</b> ${status}`,
     undefined, { outcome: vote.status === 'approved' ? 'applied' : vote.status === 'failed' ? 'failed' : 'reverted', chatId: vote.chatId, targetId: vote.target.telegramId, reference: vote.id });
 }
 
 async function finish(telegram: Telegram, runtime: BotRuntime, vote: BanVote, outcome: Outcome): Promise<void> {
-  const closed = await closeVote(runtime, vote, outcome);
+  const closed = await closeVote(runtime, vote.id, outcome);
   if (closed) await conclude(telegram, runtime, closed);
 }
 
@@ -265,7 +314,7 @@ async function tryBan(telegram: Telegram, runtime: BotRuntime, vote: BanVote): P
 async function applyBan(telegram: Telegram, runtime: BotRuntime, vote: BanVote): Promise<void> {
   const { telegramId, name, username } = vote.target;
   const result = await punish(telegram, runtime, {
-    type: 'ban', user: { id: telegramId! }, chatId: vote.chatId, source: 'vip-vote', reason: `Votação do Clubinho: pedido de ${vote.author.name} e ${vote.count} votos`.slice(0, 500),
+    type: 'ban', user: { id: telegramId! }, chatId: vote.chatId, source: 'vip-vote', reason: `Votação do Clubinho: ${vote.kind === 'report' ? 'chamado' : 'pedido'} de ${vote.author.name} e ${vote.count} votos`.slice(0, 500),
   }, { userId: telegramId!, name, username, by: 'Clubinho (votação)', originalText: vote.text ?? undefined });
   if (!result.failed) await deleteQuietly(telegram, vote.chatId, vote.messageId);
   await finish(telegram, runtime, vote, result.failed ? { status: 'failed', reason: 'O Telegram recusou o banimento.' } : { status: 'approved', actionId: result.action.id });

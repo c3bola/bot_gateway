@@ -1,23 +1,30 @@
 import { Context } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
+import { Community } from '../../core/api/types';
 import { CommandHandler } from '../../core/telegram/commands';
 import { mediaSource } from '../../core/telegram/customCommands';
 import { esc, fullName, mentionUser, splitText } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { IncomingMessage, mediaOf, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate, toHtml } from '../../core/telegram/templates';
+import { ADMIN_CALLS, callAdmins, findAdminExtra } from './admin-call';
 import { PROMOTION_TAGS } from './promotions';
 
 /** Todas as `#palavras` da mensagem, na ordem. Uma hashtag qualquer antes do atalho não impede a resposta. */
 export const hashtags = (text: string): string[] => [...text.matchAll(/#([\p{L}\p{N}_-]+)/gu)].map((match) => match[1].toLowerCase());
 
 /** Responde à primeira `#palavra` cadastrada. Se a mensagem for uma resposta, o extra vai para quem foi respondido. */
-export async function answerExtra(ctx: Context, runtime: BotRuntime, message: IncomingMessage): Promise<void> {
+export async function answerExtra(ctx: Context, runtime: BotRuntime, group: Community, message: IncomingMessage): Promise<void> {
   const keywords = hashtags(message.text ?? message.caption ?? '').filter((keyword) => !PROMOTION_TAGS.includes(keyword));
   if (!keywords.length) return;
-  const extras = new Map((await runtime.extras()).map((item) => [item.keyword, item]));
-  const extra = keywords.map((keyword) => extras.get(keyword)).find(Boolean);
-  if (!extra) return;
+  const registered = await runtime.extras();
+  const extras = new Map(registered.map((item) => [item.keyword, item]));
+  const adminExtra = findAdminExtra(registered);
+  if (adminExtra) for (const keyword of ADMIN_CALLS) extras.set(keyword, adminExtra);
+  const keyword = keywords.find((item) => extras.has(item));
+  if (!keyword) return;
+  const extra = extras.get(keyword)!;
+  if (ADMIN_CALLS.includes(keyword)) return callAdmins(ctx, runtime, group, message, extra);
   const replied = repliedMessage(message);
   const person = toUser(replied?.from ?? message.from!);
   const { html, buttons } = renderTemplate(extra.text ?? '', {
