@@ -131,6 +131,8 @@ export async function notifyMercadoPagoUnmatched(
     + `🧾 <b>Nome no webhook:</b> ${esc(payload.payerName ?? 'Não informado')}\n`
     + `🪪 <b>CPF no webhook:</b> <code>${esc(payload.payerCpf ?? 'Não informado')}</code>\n`
     + `📧 <b>E-mail no webhook:</b> ${esc(payload.payerEmail ?? 'Não informado')}\n`
+    + (payload.payerBank ? `🏦 <b>Banco de origem:</b> ${esc(payload.payerBank)}\n` : '')
+    + (payload.endToEndId ? `🔎 <b>ID do Pix no comprovante:</b> <code>${esc(payload.endToEndId)}</code>\n` : '')
     + `🆔 <b>Pagamento MP:</b> <code>${esc(payload.mpPaymentId)}</code>\n`
     + (payload.status === 'refunded'
       ? 'Confira a assinatura desta pessoa em Clubinho VIP: ela não é cancelada automaticamente.'

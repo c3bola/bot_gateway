@@ -205,7 +205,7 @@ export interface MercadoPagoNotifyPayload {
 }
 export interface MercadoPagoUnmatchedPayload {
   paymentRecordId: string; mpPaymentId: string; amount: number; status: 'unmatched' | 'ambiguous' | 'refunded';
-  payerName: string | null; payerCpf: string | null; payerEmail: string | null;
+  payerName: string | null; payerCpf: string | null; payerEmail: string | null; payerBank?: string | null; endToEndId?: string | null;
 }
 export interface CashMonth {
   month: string; subscribers: number; income: number; raffleIncome: number; raffleCosts: number; raffleBalance: number; communityIncome: number;
