@@ -8,9 +8,8 @@ import { esc, formatDateTime, fullName, mentionUser } from '../../core/telegram/
 import { sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, editHtml, keyboard, toUser } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
-import { DIRECT_BAN } from './moderation.commands';
 import { detectScript, punishScript } from './filters';
-import { enforce, punish, rememberWelcome } from './moderation.actions';
+import { DIRECT_BAN, enforce, punish, rememberWelcome } from './moderation.actions';
 import { isChatAdmin, memberStatus, release, restrict } from './permissions';
 
 export async function handleJoin(telegram: Telegram, runtime: BotRuntime, group: Community, user: TelegramUser): Promise<void> {
@@ -81,7 +80,7 @@ async function sendWelcome(telegram: Telegram, runtime: BotRuntime, group: Commu
     return null;
   });
   if (!sent) return;
-  await rememberWelcome(group.chatId, user.id, sent.message_id);
+  await rememberWelcome(group.chatId, user, sent.message_id);
   await runtime.updateCommunity(group.chatId, { state: { welcomeMessageId: sent.message_id } });
 }
 

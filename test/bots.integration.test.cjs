@@ -168,7 +168,9 @@ describe('bots com a API', { skip }, () => {
       assert.match(await sub(' três', receipt(1)), /Formato inválido/);
       const done = await say(bots.sorteio, chatOf(owner), owner, '/sub 3#9', receipt(1));
       assert.match(texts(done), /Assinatura registrada[\s\S]*90 dias \(3 meses\)[\s\S]*9,00/);
-      assert.match(textOf(done.find((call) => call.payload.chat_id === cris.id)), /Assinatura confirmada/);
+      const notice = done.find((call) => call.payload.chat_id === cris.id);
+      assert.match(textOf(notice), /Assinatura confirmada[\s\S]*Restam:<\/b> 90 dias[\s\S]*Seus benefícios/);
+      assert.match(notice.payload.reply_markup.inline_keyboard[0][0].url, /^https:\/\/t\.me\/c\/\d+\/1$/, 'quem já está no Clubinho recebe o endereço do grupo');
       assert.match(await sub('', receipt(1)), /já foi registrado/);
       const { rows } = await pool.query(`SELECT months_added, amount_paid::float8 AS amount FROM economy.tb_subscription_transaction WHERE receipt_file_unique_id = $1`, [`u1${run}`]);
       assert.deepEqual(rows, [{ months_added: 3, amount: 9 }]);
@@ -609,6 +611,131 @@ describe('bots com a API', { skip }, () => {
       assert.equal((await settle()).length, 0);
     });
 
+    it('responder às boas-vindas do bot aponta para quem entrou', async () => {
+      const newcomer = person(50, 'Robozinho');
+      const joined = await deliver(bot(), harness.message(group, newcomer, { new_chat_members: [newcomer] }));
+      assert.ok(joined.some((call) => call.payload.chat_id === group.id && /Robozinho/.test(textOf(call))));
+      const welcome = { reply_to_message: { message_id: harness.telegram.lastMessageId, date: 1, chat: group, from: { id: 1, is_bot: true, first_name: 'Bot' }, text: 'Olá' } };
+      // O log das boas-vindas pode ter saído depois: o registro diz qual mensagem é a do grupo.
+      const key = [...harness.store.keys()].find((item) => item.startsWith(`fnbr:welcome-of:${group.id}:`) && harness.store.get(item).includes(String(newcomer.id)));
+      welcome.reply_to_message.message_id = Number(key.split(':').at(-1));
+      await pool.query(`UPDATE community.tb_ban_vote SET closed_at = closed_at - INTERVAL '1 day', created_at = created_at - INTERVAL '2 days'`);
+      const calls = await say(bot(), group, elite, '/ban', welcome);
+      assert.match(texts(calls), /Votação de banimento[\s\S]*Robozinho[\s\S]*boas-vindas/);
+      assert.equal(only(calls, 'restrictChatMember')[0].payload.user_id, newcomer.id);
+      const { rows: [vote] } = await pool.query(`SELECT id_vote AS id FROM community.tb_ban_vote WHERE status = 'open'`);
+      await tap(bot(), vip, owner, `vb_veto_${vote.id}_${group.id}`);
+      // Outra mensagem do bot continua recusada, e o Super Admin também bane pelas boas-vindas.
+      const other = { reply_to_message: { ...welcome.reply_to_message, message_id: 5 } };
+      assert.match(texts(await say(bot(), group, elite, '/ban', other)), /Não é possível votar contra bots/);
+      assert.deepEqual(only(await say(bot(), group, owner, '/ban', welcome), 'banChatMember').map((call) => call.payload.user_id), [newcomer.id]);
+    });
+
+    describe('chamado aos administradores', () => {
+      const accused = person(60, 'Acusado');
+      const offense = () => reply(accused, { text: 'propaganda' });
+      const clear = () => pool.query(`UPDATE community.tb_ban_vote SET closed_at = COALESCE(closed_at, NOW()) - INTERVAL '1 day', created_at = created_at - INTERVAL '2 days',
+        status = CASE WHEN status IN ('opening', 'open') THEN 'cancelled' ELSE status END`);
+      const buttonsOf = (calls) => {
+        const [edited] = only(calls, 'editMessageReplyMarkup').filter((call) => call.payload.chat_id === group.id);
+        return edited.payload.reply_markup.inline_keyboard.at(-1);
+      };
+      const call = async (text = '/adm', from = bia) => { await clear(); return say(bot(), group, from, text, offense()); };
+      before(async () => {
+        const rules = { id: group.id - 9, type: 'channel', title: `Regras ${run}` };
+        await bot().runtime.registerCommunity(rules);
+        await bot().runtime.saveChannel('rules', rules.id);
+        harness.store.set(`fnbr:rules-channel:${rules.id}`, JSON.stringify({ chatId: rules.id, label: '@regras', url: 'https://t.me/regras' }));
+        await bot().runtime.saveExtra('adm', { text: '@um @dois', mediaType: null, telegramFileId: null });
+      });
+
+      it('as quatro formas dão o mesmo texto, com os botões, e avisam o Clubinho sem punir ninguém', async () => {
+        for (const text of ['#adm', '#admin', '/adm', '/admin']) {
+          const calls = await call(text);
+          const answer = only(calls, 'sendMessage').find((item) => item.payload.chat_id === group.id);
+          assert.equal(answer.payload.text, '@um @dois', text);
+          assert.deepEqual(answer.payload.reply_markup.inline_keyboard.flat().map((item) => item.text), ['🚫 Banir', '✖️ Cancelar'], text);
+          const report = only(calls, 'sendMessage').find((item) => item.payload.chat_id === vip.id);
+          assert.match(report.payload.text, /Bia[\s\S]*chamou a equipe[\s\S]*Ninguém pediu uma votação[\s\S]*Acusado[\s\S]*Ver a mensagem denunciada[\s\S]*t\.me\/regras[\s\S]*use o botão para votar/, text);
+          assert.equal(only(calls, 'restrictChatMember').length, 0);
+          assert.ok(!only(calls, 'sendMessage').some((item) => item.payload.chat_id > 0), 'sem mensagens no privado');
+        }
+      });
+
+      it('sem uma pessoa apontada, ou contra a equipe, fica só o texto', async () => {
+        for (const fields of [{}, reply(owner), reply(bia)]) {
+          if (fields.reply_to_message?.from === owner) setMember(group, owner, { status: 'administrator', can_delete_messages: true, user: owner });
+          const calls = await say(bot(), group, bia, '/adm', fields);
+          assert.deepEqual(calls.filter((item) => item.method === 'sendMessage').map((item) => [item.payload.chat_id, item.payload.text, item.payload.reply_markup]), [[group.id, '@um @dois', undefined]]);
+        }
+        harness.telegram.members.delete(`${group.id}:${owner.id}`);
+      });
+
+      it('só o Super Admin bane pelo botão, e a conferência é encerrada', async () => {
+        const [ban] = buttonsOf(await call());
+        for (const user of [bia, elite]) assert.equal(only(await tap(bot(), group, user, ban.callback_data), 'banChatMember').length, 0);
+        const calls = await tap(bot(), group, owner, ban.callback_data);
+        assert.deepEqual(only(calls, 'banChatMember').map((item) => item.payload.user_id), [accused.id]);
+        assert.match(texts(calls), /A equipe já baniu a pessoa/);
+        assert.doesNotMatch(texts(calls), /sem banimento/);
+        await say(bot(), group, owner, `/unban ${accused.id}`);
+      });
+
+      it('cancela quem chamou ou a equipe, e depois do primeiro voto só a equipe', async () => {
+        const [, cancel] = buttonsOf(await call());
+        assert.match(texts(await tap(bot(), group, elite, cancel.callback_data)), /Só a equipe/);
+        const calls = await tap(bot(), group, bia, cancel.callback_data);
+        assert.equal(only(calls, 'deleteMessage').length, 1);
+        assert.match(texts(calls), /Quem fez o chamado cancelou/);
+
+        const [, second] = buttonsOf(await call());
+        await tap(bot(), vip, voters[0], `vb_yes_${second.callback_data.split('_').at(-1)}`);
+        const refused = await tap(bot(), group, bia, second.callback_data);
+        assert.match(texts(refused), /já começou a votar/);
+        assert.equal(only(refused, 'deleteMessage').length, 0);
+        assert.match(texts(await tap(bot(), group, owner, second.callback_data)), /Encerrado pela equipe/);
+      });
+
+      it('o Clubinho bane com três votos', async () => {
+        const [ban] = buttonsOf(await call());
+        const id = ban.callback_data.split('_').at(-1);
+        let last;
+        for (const user of voters.slice(0, 3)) last = await tap(bot(), vip, user, `vb_yes_${id}`);
+        assert.deepEqual(only(last, 'banChatMember').map((item) => item.payload.user_id), [accused.id]);
+        assert.match(texts(last), /votação do Clubinho \(3 votos\)/);
+        await say(bot(), group, owner, `/unban ${accused.id}`);
+        await pool.query(`DELETE FROM bot_engine.tb_bot_channel WHERE purpose = 'rules'`);
+        harness.store.clear();
+      });
+    });
+
+    it('em grupo com tópicos dá só a tag, e no grupo de logs retira o cargo de quem não é Super Admin', async () => {
+      const { syncClubMember, syncAllClub } = require('../dist/core/telegram/clubTitle.js');
+      const forum = async (value) => { await pool.query('UPDATE community.tb_comunidade SET is_forum = $2 WHERE platform_id = $1', [group.id, value]); harness.store.clear(); };
+      const titled = (user) => ({ status: 'administrator', can_be_edited: true, can_invite_users: true, custom_title: 'clubinho', user });
+      await forum(true);
+      setMember(group, elite, titled(elite));
+      harness.takeCalls();
+      await syncClubMember(elite.id);
+      const here = harness.takeCalls().filter((call) => call.payload.chat_id === group.id);
+      assert.deepEqual(only(here, 'promoteChatMember').map((call) => call.payload.can_invite_users), [false], 'perde o cargo antigo');
+      assert.deepEqual(only(here, 'setChatMemberTag').map((call) => [call.payload.user_id, call.payload.tag]), [[elite.id, 'clubinho']]);
+      setMember(group, elite, { status: 'member', tag: 'clubinho', user: elite });
+      await syncClubMember(elite.id);
+      assert.ok(!harness.takeCalls().some((call) => call.payload.chat_id === group.id && call.method !== 'getChatMember'), 'a tag certa não é refeita');
+      await forum(false);
+
+      await bot().runtime.saveChannel('log', staff.id);
+      for (const user of [elite, owner]) setMember(staff, user, titled(user));
+      harness.telegram.admins = [titled(elite), titled(owner), { ...titled(voters[0]), can_delete_messages: true }];
+      harness.takeCalls();
+      await syncAllClub();
+      const demoted = only(harness.takeCalls(), 'promoteChatMember').filter((call) => call.payload.chat_id === staff.id);
+      assert.deepEqual([...new Set(demoted.map((call) => `${call.payload.user_id}:${call.payload.can_invite_users}`))], [`${elite.id}:false`]);
+      harness.telegram.admins = [];
+      harness.telegram.members.clear();
+    });
+
     it('não anuncia banimento recusado e retoma os votos que o Telegram não confirmou', async () => {
       setMember(group, target, { status: 'member', user: target });
       const { id } = await openVote();
@@ -701,6 +828,22 @@ describe('bots com a API', { skip }, () => {
       harness.takeCalls();
       assert.equal((await post('/api/cache/invalidate', { botId: 'guardaoi', chatId: String(group.id), syncPermissions: true })).statusCode, 200);
       assert.deepEqual(harness.takeCalls().map((call) => call.method), ['setChatPermissions']);
+    });
+
+    it('avisam no privado, com o convite do Clubinho, quem teve o pagamento registrado no painel', async () => {
+      const lia = person(70, 'Lia');
+      await bots.sorteio.runtime.registerPayment({ user: { id: lia.id, firstName: 'Lia' }, requestedBy: owner.id, months: 1, amount: 3, receiptFileId: `l${run}`, receiptUniqueId: `l${run}` });
+      harness.telegram.members.set(`${vip.id}:${lia.id}`, { status: 'left', user: lia });
+      const sentTo = async (body) => {
+        harness.takeCalls();
+        assert.equal((await post('/internal/subscriptions/apply', { telegramUserId: lia.id, ...body })).statusCode, 200);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return harness.takeCalls().filter((call) => call.method === 'sendMessage' && call.payload.chat_id === lia.id);
+      };
+      assert.equal((await sentTo({})).length, 0, 'trocar o título não gera aviso');
+      const [notice] = await sentTo({ notify: true });
+      assert.match(textOf(notice), /confirmada[\s\S]*Restam:<\/b> 30 dias[\s\S]*convite/);
+      assert.equal(notice.payload.reply_markup.inline_keyboard[0][0].url, 'https://t.me/+teste');
     });
 
     it('publicam o sorteio criado no painel', async () => {

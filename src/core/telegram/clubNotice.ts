@@ -1,0 +1,81 @@
+import type { InlineKeyboardMarkup } from 'telegraf/types';
+import { BotRuntime } from '../api/runtime';
+import { ClubRights, TelegramUser } from '../api/types';
+import { activeBots, RunningBot } from '../running';
+import { exclusiveGroups, fetchMember, isAbsent } from './clubTitle';
+import { esc, formatDate, formatMoney, mentionUser, saoPauloNow } from './html';
+import { sendLog } from './logs';
+import { keyboard, sendPrivate, withRetry } from './message';
+
+const DAY_MS = 86_400_000;
+const INVITE_DAYS = 7;
+
+export const daysLeft = (date: string): number => Math.round((Date.parse(date) - Date.parse(saoPauloNow().date)) / DAY_MS);
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+const BENEFITS: [keyof ClubRights['benefits'], string][] = [
+  ['tagCustomizada', '🏷️ Título próprio nos grupos (/settag)'], ['falarGrupoFechado', '🌙 Falar com o grupo fechado'],
+  ['bypassSlowMode', '⚡ Sem espera no modo lento'], ['acoesPromocionais', '🎁 Sorteios e ações do Clubinho'], ['opinarDecisoes', '💡 Opinar nas decisões da comunidade'],
+  ['votarBan', '🗳️ Votar nos banimentos'], ['publicarCombos', '🎨 Publicar combos no site'],
+];
+
+const benefitLines = ({ benefits, group, channel }: ClubRights): string[] => [
+  ...BENEFITS.filter(([key]) => benefits[key]).map(([, label]) => label),
+  ...(benefits.divulgacao && group.limit ? [`📣 ${plural(group.limit, 'divulgação', 'divulgações')} nos grupos por ciclo`] : []),
+  ...(benefits.divulgacao && channel.limit ? [`📰 ${plural(channel.limit, 'divulgação', 'divulgações')} no canal de notícias por ciclo`] : []),
+];
+
+/** Quem já está no grupo do Clubinho recebe o endereço dele; quem não está, um convite que só serve para uma entrada. */
+export async function clubGroupButtons(userId: number): Promise<{ text: string; url: string }[]> {
+  const buttons: { text: string; url: string }[] = [];
+  for (const group of await exclusiveGroups()) {
+    for (const { telegraf: { telegram }, runtime } of activeBots()) {
+      if (!(await runtime.communities()).some((item) => item.chatId === group.chatId)) continue;
+      try {
+        const member = await fetchMember(telegram, group.chatId, userId);
+        // Banido no grupo: o convite não funcionaria, e a revisão é com a equipe.
+        if (member?.status === 'kicked') break;
+        const url = isAbsent(member)
+          ? (await withRetry(() => telegram.createChatInviteLink(group.chatId, {
+            name: `Clubinho ${userId}`, member_limit: 1, expire_date: Math.floor((Date.now() + INVITE_DAYS * DAY_MS) / 1000) }))).invite_link
+          : `https://t.me/c/${String(group.chatId).replace(/^-100/, '')}/1`;
+        buttons.push({ text: `${isAbsent(member) ? '🚪 Entrar em' : '💬 Abrir'} ${group.name}`, url });
+        break;
+      } catch (error) {
+        console.warn(`[Clubinho] ${runtime.botId} não conseguiu o link de ${group.name}:`, error instanceof Error ? error.message : error);
+      }
+    }
+  }
+  return buttons;
+}
+
+export interface Confirmation { html: string; markup?: InlineKeyboardMarkup }
+
+/** Aviso de assinatura nova ou renovada, igual para o /sub, o painel e o Pix automático. Nulo quando não há assinatura vigente. */
+export async function clubConfirmation(runtime: BotRuntime, userId: number, extraLines: string[] = []): Promise<Confirmation | null> {
+  const [rights, payments] = await Promise.all([runtime.clubRights(userId), runtime.payments(userId)]);
+  if (!rights) return null;
+  const left = daysLeft(rights.expiresAt);
+  const benefits = benefitLines(rights);
+  const buttons = rights.isSuspended ? [] : await clubGroupButtons(userId);
+  const html = [
+    payments.length > 1 ? '🎉 <b>Assinatura renovada!</b>' : '🎉 <b>Assinatura confirmada! Boas-vindas ao Clubinho!</b>', '',
+    `📦 <b>Plano:</b> ${esc(rights.planName)}`, `📆 <b>Válida até:</b> ${formatDate(rights.expiresAt)}`,
+    `⏰ <b>Restam:</b> ${plural(left, 'dia', 'dias')}`, ...(payments[0] ? [`💰 <b>Valor pago:</b> ${formatMoney(payments[0].amount)}`] : []), ...extraLines,
+    ...(rights.isSuspended ? ['', '⏸️ Os benefícios estão suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.']
+      : benefits.length ? ['', '⭐ <b>Seus benefícios</b>', ...benefits] : []),
+    ...(buttons.some((item) => item.url.includes('/+') || item.url.includes('joinchat')) ? ['', `🚪 O convite para o grupo é só seu, serve para uma entrada e vale por ${INVITE_DAYS} dias.`] : []),
+    '', 'Use /assinatura para consultar a sua situação.',
+  ].join('\n');
+  return { html, markup: buttons.length ? keyboard(buttons.map((item) => [item])) : undefined };
+}
+
+/** Pagamento registrado no painel: avisa a pessoa e, se ela nunca abriu o bot, avisa a equipe. */
+export async function notifyFromPanel({ telegraf: { telegram }, runtime }: RunningBot, userId: number): Promise<void> {
+  const notice = await clubConfirmation(runtime, userId);
+  if (!notice || await sendPrivate(telegram, userId, notice.html, notice.markup)) return;
+  const person: TelegramUser = { id: userId, firstName: (await runtime.subscribers()).find((item) => item.telegramId === userId)?.name };
+  await sendLog(telegram, runtime, 'subscription',
+    `ℹ️ <b>Assinante sem aviso</b>\n\n👤 <b>Usuário:</b> ${mentionUser(person)}\n🆔 <b>ID:</b> <code>${userId}</code>\n\nO pagamento foi registrado, mas a pessoa nunca iniciou o bot ou o bloqueou, e não recebeu a confirmação nem o link do Clubinho.`,
+    undefined, { outcome: 'failed', targetId: userId });
+}

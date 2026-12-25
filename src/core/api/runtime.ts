@@ -335,7 +335,7 @@ export class BotRuntime {
   }
 
   // ---- Votação de banimento ----
-  createBanVote(input: { author: TelegramUser; target: TelegramUser; chatId: number; messageId: number; text: string | null }): Promise<{ vote: BanVote; voterIds: number[] }> {
+  createBanVote(input: { author: TelegramUser; target: TelegramUser; chatId: number; messageId: number; text: string | null; kind?: BanVote['kind'] }): Promise<{ isNew: boolean; vote: BanVote; voterIds: number[] }> {
     return this.call('POST', '/ban-votes', input);
   }
 
@@ -355,7 +355,7 @@ export class BotRuntime {
   }
 
   closeBanVote(id: string, outcome: {
-    status: 'approved' | 'failed' | 'expired' | 'vetoed' | 'cancelled'; reason?: string; actionId?: string; moderatorId?: number;
+    status: 'approved' | 'failed' | 'expired' | 'vetoed' | 'cancelled'; reason?: string; actionId?: string; moderatorId?: number; requesterId?: number;
   }): Promise<BanVote> {
     return this.call('POST', `/ban-votes/${id}/close`, outcome);
   }

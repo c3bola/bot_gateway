@@ -12,6 +12,7 @@ import { Giveaway, MercadoPagoNotifyPayload, MercadoPagoUnmatchedPayload, Ticket
 import { BotRegistry } from './BotRegistry';
 import { requireGatewaySecret } from './internalAuth';
 import { BotRuntimeStatus, RunningBot } from './running';
+import { notifyFromPanel } from './telegram/clubNotice';
 import { syncAllClub, syncClubGroup, syncClubMember } from './telegram/clubTitle';
 import { editLog, LogEdit, testLog } from './telegram/logs';
 import { reconcilePresence } from './telegram/presence';
@@ -129,7 +130,9 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       await revokeSubscription(bot.runtime, subscriptionId, telegramUserId);
       return { ok: true };
     });
-    withRaffleBot('/internal/subscriptions/apply', async (_bot, { telegramUserId }: { telegramUserId: number }) => {
+    withRaffleBot('/internal/subscriptions/apply', async (bot, { telegramUserId, notify }: { telegramUserId: number; notify?: boolean }) => {
+      // O título pode falhar em algum grupo; o aviso do pagamento sai mesmo assim, sem a API esperar por ele.
+      if (notify) runInBackground(`avisar da assinatura de ${telegramUserId}`, () => notifyFromPanel(bot, telegramUserId));
       await syncClubMember(telegramUserId);
       return { ok: true };
     });

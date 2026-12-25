@@ -10,12 +10,14 @@ export const MAX_TITLE = 16;
 
 const STAFF_RIGHTS = [
   'can_delete_messages', 'can_restrict_members', 'can_promote_members', 'can_change_info', 'can_pin_messages', 'can_manage_topics', 'can_manage_video_chats',
+  // Só existem em canais: quem publica não está ali por causa do título.
+  'can_post_messages', 'can_edit_messages',
 ] as const;
 const ABSENT_MEMBER = /user not found|member not found|participant_id_invalid|user_not_participant/i;
 const PAUSE_MS = 60;
 
 /** Consulta o membro no grupo. Devolve `null` só quando o Telegram confirma ausência; erros transitórios são relançados. */
-async function fetchMember(telegram: Telegram, chatId: number, userId: number): Promise<ChatMember | null> {
+export async function fetchMember(telegram: Telegram, chatId: number, userId: number): Promise<ChatMember | null> {
   try {
     return await withRetry(() => telegram.getChatMember(chatId, userId));
   } catch (error) {
@@ -28,7 +30,7 @@ async function fetchMember(telegram: Telegram, chatId: number, userId: number): 
 export const isTitleOnly = (member: ChatMember): member is ChatMemberAdministrator =>
   member.status === 'administrator' && !STAFF_RIGHTS.some((right) => member[right]);
 
-const isAbsent = (member: ChatMember | null): boolean => !member || member.status === 'left' || member.status === 'kicked' || (member.status === 'restricted' && !member.is_member);
+export const isAbsent = (member: ChatMember | null): boolean => !member || member.status === 'left' || member.status === 'kicked' || (member.status === 'restricted' && !member.is_member);
 
 const rights = (isPromoted: boolean) => ({
   can_manage_chat: false, can_post_messages: false, can_edit_messages: false, can_delete_messages: false, can_manage_video_chats: false,
@@ -42,16 +44,26 @@ export const titleSummary = ({ updated, failed }: TitleResult): string =>
 
 interface ClubGroup { group: Community; moderator: RunningBot }
 
-/** Grupos abertos e o moderador de cada um: só ele promove. No grupo exclusivo todos já são assinantes. */
+/**
+ * Em grupo com tópicos a pessoa recebe só a tag de membro, sem cargo. Nos demais, o cargo sem poderes é o que deixa falar com o grupo
+ * fechado. `groups()` já exclui canais e grupos da equipe (logs e atendimento): ali o Clubinho não promove ninguém.
+ */
+const usesTag = (group: Community): boolean => group.isForum;
+
+/** Tag de membro comum (`setChatMemberTag`), que a versão instalada do Telegraf ainda não conhece. Texto vazio retira. */
+const setTag = (telegram: Telegram, chatId: number, userId: number, tag: string): Promise<unknown> =>
+  withRetry(() => (telegram.callApi as (method: string, payload: object) => Promise<unknown>).call(telegram, 'setChatMemberTag', { chat_id: chatId, user_id: userId, tag }));
+
+/** Grupos moderados e o moderador de cada um: só ele promove. No grupo exclusivo todos já são assinantes: lá só existe a tag, se houver tópicos. */
 async function moderatedGroups(): Promise<ClubGroup[]> {
   const groups = new Map<number, ClubGroup>();
   for (const moderator of activeBots().filter((bot) => bot.kind === 'guardaoi')) {
-    for (const group of await moderator.runtime.groups()) if (!group.isVip && !groups.has(group.chatId)) groups.set(group.chatId, { group, moderator });
+    for (const group of await moderator.runtime.groups()) if ((!group.isVip || usesTag(group)) && !groups.has(group.chatId)) groups.set(group.chatId, { group, moderator });
   }
   return [...groups.values()];
 }
 
-async function exclusiveGroups(): Promise<Community[]> {
+export async function exclusiveGroups(): Promise<Community[]> {
   const groups = new Map<number, Community>();
   for (const bot of activeBots()) for (const group of await bot.runtime.communities()) if (group.isVip && group.type !== 'channel') groups.set(group.chatId, group);
   return [...groups.values()];
@@ -80,8 +92,33 @@ export function clubTitleOf(subscriber: Subscriber | undefined): string | null {
   return (subscriber.benefits.tagCustomizada && subscriber.customTag) || CLUB_TITLE;
 }
 
+/** Títulos que foram dados pelo Clubinho. Uma tag que a própria pessoa escolheu não é nossa para apagar. */
+const titlesOf = (subscriber: Subscriber | undefined): string[] => [CLUB_TITLE, ...(subscriber?.customTag ? [subscriber.customTag] : [])];
+
+async function applyTag({ group, moderator }: ClubGroup, userId: number, title: string | null, known: string[]): Promise<boolean> {
+  const { telegram } = moderator.telegraf;
+  const { chatId } = group;
+  const member = await fetchMember(telegram, chatId, userId);
+  if (!member || isAbsent(member) || member.status === 'creator') return false;
+  const isPromoted = member.status === 'administrator';
+  if (isPromoted) {
+    if (!isTitleOnly(member)) return false;
+    if (!await demoteIn(telegram, chatId, userId)) throw new Error('O cargo foi dado por outra conta.');
+  }
+  const current = (member as { tag?: string }).tag ?? '';
+  if (title ? current === title : !known.includes(current)) return isPromoted;
+  // Retirar a tag não pode travar o fim da assinatura: ela não dá nenhum direito.
+  await setTag(telegram, chatId, userId, title ?? '').catch((error) => {
+    if (title) throw error;
+    console.warn(`[Clubinho] Tag de ${userId} não retirada em ${group.name}:`, error instanceof Error ? error.message : error);
+  });
+  return true;
+}
+
 /** Deixa o cargo da pessoa igual aos direitos dela em um grupo. Devolve falso quando não havia o que mudar. */
-async function applyIn({ group, moderator }: ClubGroup, userId: number, title: string | null): Promise<boolean> {
+async function applyIn(club: ClubGroup, userId: number, title: string | null, known: string[]): Promise<boolean> {
+  if (usesTag(club.group)) return applyTag(club, userId, title, known);
+  const { group, moderator } = club;
   const { telegram } = moderator.telegraf;
   const { chatId } = group;
   const member = await fetchMember(telegram, chatId, userId);
@@ -104,10 +141,10 @@ async function applyIn({ group, moderator }: ClubGroup, userId: number, title: s
   return true;
 }
 
-async function applyEverywhere(userId: number, title: string | null, groups?: ClubGroup[]): Promise<TitleResult> {
+async function applyEverywhere(userId: number, title: string | null, known: string[], groups?: ClubGroup[]): Promise<TitleResult> {
   const result: TitleResult = { updated: [], failed: [] };
   for (const item of groups ?? await moderatedGroups()) {
-    await applyIn(item, userId, title).then((changed) => { if (changed) result.updated.push(item.group.name); }, (error) => {
+    await applyIn(item, userId, title, known).then((changed) => { if (changed) result.updated.push(item.group.name); }, (error) => {
       console.warn(`[Clubinho] Cargo de ${userId} não atualizado em ${item.group.name}:`, error instanceof Error ? error.message : error);
       result.failed.push(item.group.name);
     });
@@ -121,7 +158,8 @@ const subscribers = async (): Promise<Subscriber[]> => (await activeBots()[0]?.r
 
 /** Promove, corrige o título ou despromove, conforme a assinatura e as punições de agora. */
 export async function syncClubMember(userId: number): Promise<TitleResult> {
-  return applyEverywhere(userId, clubTitleOf((await subscribers()).find((item) => item.telegramId === userId)));
+  const subscriber = (await subscribers()).find((item) => item.telegramId === userId);
+  return applyEverywhere(userId, clubTitleOf(subscriber), titlesOf(subscriber));
 }
 
 /** Versão barata de `syncClubMember` para entradas e liberações: quem não assina não gera consulta ao Telegram. */
@@ -132,7 +170,7 @@ export async function restoreClubMember(userId: number): Promise<void> {
 
 /** Retira o cargo; no grupo exclusivo do Clubinho, retira também a pessoa. */
 export async function removeClubAccess(userId: number): Promise<TitleResult> {
-  const result = await applyEverywhere(userId, null);
+  const result = await applyEverywhere(userId, null, titlesOf((await subscribers()).find((item) => item.telegramId === userId)));
   for (const group of await exclusiveGroups()) {
     // Banir e liberar em seguida só remove: a pessoa pode voltar quando renovar.
     let outcome: 'absent' | 'removed' | 'failed' = 'failed';
@@ -174,22 +212,44 @@ export async function syncClubGroup(chatId: number): Promise<TitleResult> {
   for (const subscriber of await subscribers()) {
     const title = clubTitleOf(subscriber);
     if (!title || !subscriber.telegramId) continue;
-    const { updated, failed } = await applyEverywhere(subscriber.telegramId, title, [target]);
+    const { updated, failed } = await applyEverywhere(subscriber.telegramId, title, titlesOf(subscriber), [target]);
     if (updated.length) total.updated.push(subscriber.name);
     if (failed.length) total.failed.push(subscriber.name);
   }
   return total;
 }
 
+/**
+ * No grupo de logs e nos canais, só Super Admins ficam como administradores. Aqui saem apenas os cargos sem poder dados pelo Clubinho;
+ * quem recebeu poderes de alguém da equipe nunca é tocado.
+ */
+async function clearStaffChats(): Promise<void> {
+  const chats = new Map<number, RunningBot>();
+  for (const bot of activeBots()) {
+    const logs = (await bot.runtime.channels()).filter((channel) => /^log(:|$)/.test(channel.purpose)).map((channel) => channel.chatId);
+    const channels = (await bot.runtime.communities()).filter((group) => group.type === 'channel').map((group) => group.chatId);
+    for (const chatId of [...logs, ...channels]) if (!chats.has(chatId)) chats.set(chatId, bot);
+  }
+  for (const [chatId, { telegraf: { telegram }, runtime }] of chats) {
+    const admins = await withRetry(() => telegram.getChatAdministrators(chatId)).catch(() => []);
+    for (const { status, user } of admins.filter((admin) => isTitleOnly(admin) && !admin.user.is_bot)) {
+      if (status === 'creator' || await runtime.role(user.id) === 'owner') continue;
+      if (!await demoteIn(telegram, chatId, user.id).catch(() => false)) console.warn(`[Clubinho] ${user.id} continua com cargo em ${chatId}: foi dado por outra conta.`);
+      await sleep(PAUSE_MS);
+    }
+  }
+}
+
 /** Confere o cargo de todos os assinantes, inclusive quem deixou de ser. Tirar do grupo exclusivo é só da rotina de vencimento e do painel. */
 export async function syncAllClub({ removeFormer = false } = {}): Promise<{ promoted: number; revoked: number; failed: number }> {
   const totals = { promoted: 0, revoked: 0, failed: 0 };
+  await clearStaffChats();
   const groups = await moderatedGroups();
   for (const subscriber of await subscribers()) {
     if (!subscriber.telegramId) continue;
     const title = clubTitleOf(subscriber);
     const isFormer = subscriber.status === 'Inativo';
-    const result = isFormer && removeFormer ? await removeClubAccess(subscriber.telegramId) : await applyEverywhere(subscriber.telegramId, title, groups);
+    const result = isFormer && removeFormer ? await removeClubAccess(subscriber.telegramId) : await applyEverywhere(subscriber.telegramId, title, titlesOf(subscriber), groups);
     if (result.failed.length) totals.failed++;
     else if (title) totals.promoted++;
     else totals.revoked++;

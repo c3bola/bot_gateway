@@ -2,6 +2,7 @@ import { Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { MercadoPagoNotifyPayload, MercadoPagoPlanOption, MercadoPagoUnmatchedPayload } from '../../core/api/types';
 import { RunningBot, runningBots } from '../../core/running';
+import { clubConfirmation } from '../../core/telegram/clubNotice';
 import { syncClubMember } from '../../core/telegram/clubTitle';
 import { registerAction } from '../../core/telegram/commands';
 import { esc, formatDate, formatMoney, mentionUser } from '../../core/telegram/html';
@@ -148,10 +149,13 @@ export function registerMercadoPagoPaymentButtons(bot: Telegraf, runtime: BotRun
     const user = toUser(ctx.from!);
     const result = await runtime.chooseMercadoPagoPlan(paymentId, user.id, Number(planIdRaw), Number(monthsRaw));
     const titles = await syncClubMember(user.id).catch(() => null);
+    const details = [`🗓️ <b>Período:</b> ${result.months} ${result.months === 1 ? 'mês' : 'meses'}`, '🤖 <b>Registro:</b> Automático (Mercado Pago)',
+      ...(titles?.failed.length ? [`⚠️ <b>Título não aplicado em:</b> ${titles.failed.map(esc).join(', ')}`] : [])];
+    const notice = await clubConfirmation(runtime, user.id, details).catch(() => null);
 
     await editHtml(
       ctx,
-      `✅ <b>Assinatura confirmada automaticamente!</b>\n\n`
+      notice?.html ?? `✅ <b>Assinatura confirmada automaticamente!</b>\n\n`
       + `📦 <b>Plano:</b> ${esc(result.planName)}\n`
       + `⏰ <b>Período:</b> ${result.months} ${result.months === 1 ? 'mês' : 'meses'}\n`
       + `📆 <b>Válida até:</b> ${formatDate(result.subscriber.expiresAt)}\n`
@@ -159,6 +163,7 @@ export function registerMercadoPagoPaymentButtons(bot: Telegraf, runtime: BotRun
       + `🤖 <b>Registro:</b> Automático (Mercado Pago)\n\n`
       + '🏷️ Use /settag para escolher seu título e /assinatura para consultar seus benefícios.'
       + (titles?.failed.length ? `\n\n⚠️ Não foi possível aplicar o título em: ${titles.failed.map(esc).join(', ')}` : ''),
+      notice?.markup,
     );
 
     await sendLog(

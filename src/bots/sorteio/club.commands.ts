@@ -1,5 +1,6 @@
 import { BotRuntime } from '../../core/api/runtime';
 import { CashConfig, CashMonth, CashReport, ClubPlan } from '../../core/api/types';
+import { clubConfirmation, daysLeft } from '../../core/telegram/clubNotice';
 import { MAX_TITLE, syncClubMember, titleSummary } from '../../core/telegram/clubTitle';
 import { CommandHandler } from '../../core/telegram/commands';
 import { commonValues, sendResponse } from '../../core/telegram/customCommands';
@@ -11,7 +12,6 @@ import { parsePayment } from './parse';
 const DAY_MS = 86_400_000;
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
-const daysLeft = (date: string): number => Math.round((Date.parse(date) - Date.parse(saoPauloNow().date)) / DAY_MS);
 const monthName = (month: string): string => `${MONTHS[Number(month.slice(5)) - 1]}/${month.slice(0, 4)}`;
 
 const SUB_HELP = '💳 <b>Registrar assinatura</b>\n\nEncaminhe para cá o comprovante enviado pela pessoa e responda a ele com:\n\n• <code>/sub</code> - 30 dias, no valor do plano da pessoa\n• <code>/sub meses#valor</code> - ex.: <code>/sub 3#9</code>\n'
@@ -82,7 +82,9 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       const titles = await syncClubMember(user.id).catch(() => null);
       await sendLog(ctx.telegram, runtime, 'subscription', `💳 <b>Assinatura Registrada</b>\n\n${details}\n👮 <b>Registrado por:</b> ${mentionUser(toUser(ctx.from!))}`,
         undefined, { actorId: ctx.from!.id, targetId: user.id });
-      const notified = await sendPrivate(ctx.telegram, user.id, `🎉 <b>Assinatura confirmada!</b>\n\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n💰 <b>Valor:</b> ${formatMoney(paid.amount)}\n\n🏷️ Use /settag para escolher o seu título e /assinatura para ver a sua situação.`);
+      // Um comprovante antigo pode não deixar a assinatura vigente: aí não há o que confirmar.
+      const notice = await clubConfirmation(runtime, user.id).catch(() => null);
+      const notified = !notice || await sendPrivate(ctx.telegram, user.id, notice.html, notice.markup);
       await replyHtml(ctx, `✅ <b>Assinatura registrada!</b>\n\n${details}${titles?.failed.length ? `\n\n⚠️ Título não aplicado em: ${titles.failed.map(esc).join(', ')}` : ''}${notified ? '' : '\n\nℹ️ A pessoa ainda não iniciou o bot, então não recebeu o aviso.'}`);
     },
 

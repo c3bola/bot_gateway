@@ -1,18 +1,16 @@
-import { Telegraf } from 'telegraf';
+import { Context, Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
-import { ActionType, TelegramUser } from '../../core/api/types';
+import { ActionType, Community, TelegramUser } from '../../core/api/types';
 import { CommandCall, CommandHandler, registerAction } from '../../core/telegram/commands';
 import { commonValues, sendResponse } from '../../core/telegram/customCommands';
-import { esc, formatDateTime, fullName, mention, mentionUser, messageLink } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mention, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, editHtml, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
 import { requestBanVote } from './ban-votes';
-import { detailsLink, fillTemplate, LogDetails, punish, releasePerson, warnResponse } from './moderation.actions';
+import { banNotice, DEFAULT_REASON, detailsLink, DIRECT_BAN, LogDetails, punish, releasePerson, suspectOf, warnResponse } from './moderation.actions';
 import { isChatAdmin, memberStatus } from './permissions';
 
-export const DIRECT_BAN = '🚫 Só um Super Admin pode banir diretamente.\n\nUse /mute ou /warn, ou peça a um membro do Clubinho que responda à mensagem com /ban para abrir uma votação.';
-const DEFAULT_REASON = 'Violação das regras do grupo';
 const UNITS: Record<string, number> = { m: 1 / 60, h: 1, d: 24 };
 
 /** `/mute 2h spam` silencia por duas horas. A API trabalha com horas inteiras, então minutos são arredondados para cima. */
@@ -22,10 +20,10 @@ export function parseDuration(args: string): { hours?: number; reason: string } 
   return { hours: Math.min(8784, Math.max(1, Math.ceil(Number(match[1]) * UNITS[match[2].toLowerCase()]))), reason: args.slice(match[0].length) };
 }
 
-/** Pessoa respondida ou informada pelo ID no primeiro argumento. */
-function targetOf({ message, args }: CommandCall): { user: TelegramUser; rest: string } | null {
-  const replied = repliedMessage(message)?.from;
-  if (replied) return { user: toUser(replied), rest: args };
+/** Pessoa respondida ou informada pelo ID no primeiro argumento. Responder às boas-vindas do bot aponta para quem entrou. */
+async function targetOf(ctx: Context, group: Community, { message, args }: CommandCall): Promise<{ user: TelegramUser; rest: string } | null> {
+  const replied = repliedMessage(message);
+  if (replied?.from) return { user: (await suspectOf(ctx, group, replied))?.user ?? toUser(replied.from), rest: args };
   const match = /^(\d{5,15})\b\s*/.exec(args);
   return match ? { user: { id: Number(match[1]) }, rest: args.slice(match[0].length) } : null;
 }
@@ -39,7 +37,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
       if (call.context.isSubscriber && group.config.banVote.status) return requestBanVote(ctx, runtime, group, call.message);
       return replyHtml(ctx, DIRECT_BAN);
     }
-    const target = targetOf(call);
+    const target = await targetOf(ctx, group, call);
     if (!target) return replyHtml(ctx, `❌ Por favor, responda à mensagem do usuário que deseja ${verb}.`);
     const { user } = target;
     const status = await memberStatus(ctx.telegram, group.chatId, user.id);
@@ -58,14 +56,12 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     if (result.failed) return ctx.telegram.sendMessage(group.chatId, '❌ O Telegram recusou a punição. Verifique se tenho permissões adequadas.', sendExtra({ threadId: threadOf(call.message) }));
 
     const name = mention(user.id, fullName(user));
-    const banLog = result.log ? `\nConfira detalhes da bananada <a href="${messageLink(result.log.chatId, result.log.messageId)}">aqui</a>` : '';
-    const banText = fillTemplate(group.config.messages.ban || '🚫 {{username}} foi banido.', { username: name, reason: esc(result.action.reason) }) + banLog;
     if (type === 'warn' && result.escalation?.type !== 'ban') {
       const response = await warnResponse(runtime, group, { username: name, warns: result.warnCount, limit: result.warnLimit, reason: esc(result.action.reason) },
         (result.escalation ? '\n🔇 Esta foi a última advertência: a pessoa foi silenciada.' : '') + detailsLink(result.log), commonValues(ctx, call.context));
       return sendResponse(ctx.telegram, group.chatId, response, { threadId: threadOf(call.message) });
     }
-    const text = type === 'ban' || result.escalation?.type === 'ban' ? banText
+    const text = type === 'ban' || result.escalation?.type === 'ban' ? banNotice(group, user, result)
       : `🔇 ${name} foi silenciado ${result.action.expiresAt ? `até ${formatDateTime(result.action.expiresAt)}` : 'por tempo indeterminado'}.\nMotivo: ${esc(result.action.reason)}${detailsLink(result.log)}`;
     const everywhere = result.clubSuspended ? '\n⭐ Membro do Clubinho: a punição vale em todos os grupos e os benefícios estão suspensos.' : '';
     await ctx.telegram.sendMessage(group.chatId, text + everywhere, sendExtra({ threadId: threadOf(call.message) }));
@@ -74,7 +70,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
   const revoke = (type: 'ban' | 'mute', missing: string, done: string): CommandHandler => async (ctx, call) => {
     const group = await requireGroup(ctx, runtime);
     if (!group) return;
-    const target = targetOf(call);
+    const target = await targetOf(ctx, group, call);
     if (!target) return replyHtml(ctx, missing);
     const { released, failed } = await releasePerson(ctx.telegram, runtime, type, target.user.id, ctx.from!.id, group.chatId);
     if (!released) return replyHtml(ctx, '❌ O Telegram recusou a operação, então a punição continua. Verifique se tenho permissões adequadas.');

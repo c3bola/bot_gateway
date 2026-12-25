@@ -1,13 +1,13 @@
-import { Telegram } from 'telegraf';
+import { Context, Telegram } from 'telegraf';
 import type { InlineKeyboardMarkup } from 'telegraf/types';
 import { BotRuntime } from '../../core/api/runtime';
-import { ActionOutcome, ActionRecord, ActionType, CommandResponse, Community, NewAction } from '../../core/api/types';
+import { ActionOutcome, ActionRecord, ActionType, CommandResponse, Community, NewAction, TelegramUser } from '../../core/api/types';
 import { redisClient } from '../../core/redis';
 import { demoteIn, restoreClubMember } from '../../core/telegram/clubTitle';
 import { sendResponse } from '../../core/telegram/customCommands';
-import { esc, formatDateTime, mention, messageLink } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mention, messageLink } from '../../core/telegram/html';
 import { SentLog, sendLog } from '../../core/telegram/logs';
-import { button, deleteQuietly, keyboard, sendExtra, sendPrivate, withRetry } from '../../core/telegram/message';
+import { button, deleteQuietly, IncomingMessage, keyboard, sendExtra, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
 import { release, restrict, SILENCED } from './permissions';
 
 /** Corpo de `/internal/bots/:botId/moderate`, pedido pelo painel. */
@@ -30,8 +30,36 @@ export interface ModerationOrder {
 const WEEK = 7 * 86_400;
 const welcomeKey = (chatId: number, userId: number) => `fnbr:welcome:${chatId}:${userId}`;
 
-export async function rememberWelcome(chatId: number, userId: number, messageId: number): Promise<void> {
-  await redisClient.set(welcomeKey(chatId, userId), String(messageId), { EX: WEEK }).catch(() => undefined);
+const newcomerKey = (chatId: number, messageId: number) => `fnbr:welcome-of:${chatId}:${messageId}`;
+
+export async function rememberWelcome(chatId: number, user: TelegramUser, messageId: number): Promise<void> {
+  await redisClient.set(welcomeKey(chatId, user.id), String(messageId), { EX: WEEK }).catch(() => undefined);
+  await redisClient.set(newcomerKey(chatId, messageId), JSON.stringify(user), { EX: WEEK }).catch(() => undefined);
+}
+
+/** De quem fala a mensagem de boas-vindas. Sem registro (anterior a esta versão), vale a menção da última que o bot publicou. */
+async function newcomerOf(group: Community, message: IncomingMessage): Promise<TelegramUser | null> {
+  const saved = await redisClient.get(newcomerKey(group.chatId, message.message_id)).catch(() => null);
+  if (saved) return JSON.parse(saved) as TelegramUser;
+  if (message.message_id !== group.state.welcomeMessageId) return null;
+  const mentioned = (message.entities ?? message.caption_entities ?? []).flatMap((entity) => entity.type === 'text_mention' ? [entity.user] : []);
+  return new Set(mentioned.map((user) => user.id)).size === 1 ? toUser(mentioned[0]) : null;
+}
+
+export interface Suspect { user: TelegramUser; messageId: number; text: string | null }
+
+/**
+ * Pessoa de quem trata a mensagem respondida. A de boas-vindas é do bot, mas fala de quem acabou de entrar: responder a ela é responder
+ * a essa pessoa. Nulo para outros bots, canais e administradores anônimos.
+ */
+export async function suspectOf({ botInfo }: Pick<Context, 'botInfo'>, group: Community, replied: IncomingMessage | undefined): Promise<Suspect | null> {
+  if (!replied?.from) return null;
+  if (replied.from.id === botInfo.id) {
+    const user = await newcomerOf(group, replied);
+    return user && { user, messageId: replied.message_id, text: '(entrou no grupo: mensagem de boas-vindas)' };
+  }
+  if (replied.from.is_bot || replied.sender_chat) return null;
+  return { user: toUser(replied.from), messageId: replied.message_id, text: (replied.text ?? replied.caption)?.slice(0, 500) ?? null };
 }
 
 /** A mensagem de boas-vindas de quem foi banido também sai do grupo. */
@@ -177,6 +205,15 @@ export async function releasePerson(
   await runtime.revoke(type, userId, moderatorId, chatId);
   await restoreClubMember(userId);
   return { released: true, failed };
+}
+
+export const DIRECT_BAN = '🚫 Só um Super Admin pode banir diretamente.\n\nUse /mute ou /warn, ou peça a um membro do Clubinho que responda à mensagem com /ban para abrir uma votação.';
+export const DEFAULT_REASON = 'Violação das regras do grupo';
+
+/** Aviso do grupo sobre um banimento, com o texto escolhido no painel. */
+export function banNotice(group: Community, user: TelegramUser, { action, log }: { action: ActionRecord; log: SentLog | null }): string {
+  const link = log ? `\nConfira detalhes da bananada <a href="${messageLink(log.chatId, log.messageId)}">aqui</a>` : '';
+  return fillTemplate(group.config.messages.ban || '🚫 {{username}} foi banido.', { username: mention(user.id, fullName(user)), reason: esc(action.reason) }) + link;
 }
 
 export const detailsLink = (log: SentLog | null): string => log ? `\n<a href="${messageLink(log.chatId, log.messageId)}">Ver detalhes</a>` : '';
