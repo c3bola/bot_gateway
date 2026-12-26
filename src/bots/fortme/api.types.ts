@@ -1,4 +1,4 @@
-/** Contrato do domínio `fortme` (fnbr-api/src/openapi). Mantenha em sincronia com FortmeTelegramContext e FortmeApiResponse. */
+/** Contrato do domínio `fortme` (projeto openapi-fnbr). Mantenha em sincronia com FortmeTelegramContext e FortmeApiResponse. */
 export interface FortmeRequestContext {
   botId: string;
   telegramUserId: number;

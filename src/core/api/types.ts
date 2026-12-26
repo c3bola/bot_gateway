@@ -1,7 +1,7 @@
 import type { MessageEntity } from 'telegraf/types';
 import type { InlineKeyboardButton } from 'telegraf/types';
 
-/** Formatos de `/api/v1/bot-runtime` (contrato em fnbr-api/src/openapi, domínio bot-runtime). */
+/** Formatos de `/api/v1/bot-runtime` (contrato no projeto openapi-fnbr, domínio bot-runtime). */
 export type BotRole = 'owner' | 'admin' | 'moderator';
 
 export interface TelegramUser { id: number; firstName?: string; lastName?: string; username?: string; photoUrl?: string }
