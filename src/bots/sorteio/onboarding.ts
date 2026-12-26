@@ -112,7 +112,7 @@ export function nudgeRegistration(bot: Telegraf, runtime: BotRuntime): void {
   bot.use(async (ctx, next) => {
     await next();
     const user = ctx.from;
-    if (!user || user.is_bot || (!ctx.message && !ctx.callbackQuery)) return;
+    if (!user || user.is_bot || (!ctx.message && !ctx.callbackQuery) || ctx.state.isForAnotherBot) return;
     const message = messageOf(ctx);
     if (SKIP.test(message?.text ?? message?.caption ?? '')) return;
     const data = ctx.callbackQuery && 'data' in ctx.callbackQuery ? ctx.callbackQuery.data : '';

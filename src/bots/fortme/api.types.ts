@@ -22,6 +22,7 @@ export interface FortmeRequestContext {
   telegramMediaType?: 'photo' | 'video' | 'animation';
   arguments?: string;
   callbackData?: string;
+  isAddressed?: boolean;
 }
 
 export type ParseMode = 'HTML' | 'Markdown';

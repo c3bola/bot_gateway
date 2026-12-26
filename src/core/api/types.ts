@@ -32,12 +32,14 @@ export interface CommandResponseConfig {
 export interface CommandAccess {
   trigger: string;
   allowed: boolean;
-  reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only';
+  reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only' | 'not_addressed';
   responseText: string | null;
   responseMediaUrl: string | null;
   responseConfig?: CommandResponseConfig;
   customConfig: Record<string, unknown>;
   isCustom: boolean;
+  /** Outro bot do grupo tem o mesmo comando: só responde com o @ e só para quem pediu. */
+  isShared?: boolean;
   /** Aviso escrito no painel para o bloqueio neste grupo. Nulo: o bot fica em silêncio. */
   blockMessage?: string | null;
 }

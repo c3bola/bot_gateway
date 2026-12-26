@@ -48,6 +48,8 @@ describe('bots com a API', { skip }, () => {
     // Grupos e canais de execuções anteriores não podem entrar nas ações em massa.
     await pool.query(`UPDATE community.tb_comunidade SET status = 'inactive'`);
     await pool.query('DELETE FROM bot_engine.tb_bot_channel');
+    // Com os quatro no ar, /help, /start, /ajuda e /tag são disputados. Num banco novo, o FortCards nasce desligado.
+    await pool.query(`UPDATE bot_engine.tb_bot SET status = 'online' WHERE id_bot = ANY($1)`, [Object.keys(bots)]);
     for (const [id, { runtime }] of Object.entries(bots)) {
       const { userId } = await runtime.context({ id: owner.id, firstName: owner.first_name });
       await pool.query(`INSERT INTO bot_engine.tb_bot_admin (fk_id_bot, fk_id_user, role) VALUES ($1, $2, 'owner')`, [id, userId]);
@@ -101,7 +103,8 @@ describe('bots com a API', { skip }, () => {
 
     it('apura, publica o resultado sem botões e avisa os ganhadores', async () => {
       const calls = await tap(bots.sorteio, group, owner, `sortear_${giveaway.id}`);
-      assert.deepEqual(calls.filter((call) => call.method === 'sendMessage' && Number(call.payload.chat_id) > 0).map((call) => call.payload.chat_id).sort(), [ana.id, bia.id]);
+      const notices = calls.filter((call) => call.method === 'sendMessage' && /Você ganhou/.test(textOf(call)));
+      assert.deepEqual(notices.map((call) => call.payload.chat_id).sort(), [ana.id, bia.id], JSON.stringify(notices));
       const [again] = await tap(bots.sorteio, group, owner, `sortear_${giveaway.id}`);
       assert.match(again.payload.text, /já foi encerrado/);
     });
@@ -947,6 +950,25 @@ describe('bots com a API', { skip }, () => {
 
     it('ignora comandos que não existem', async () => {
       assert.equal((await say(bot(), group, ana, '/naoexiste')).length, 0);
+    });
+  });
+
+  describe('comandos em comum', () => {
+    const sent = (calls) => calls.filter((call) => call.method.startsWith('send') && call.method !== 'sendChatAction');
+
+    it('no grupo, só responde quem foi chamado pelo @, e só para quem pediu', async () => {
+      for (const [bot, command] of [['sorteio', '/help'], ['guardaoi', '/start'], ['fortme', '/ajuda'], ['fortcards', '/ajuda']]) {
+        assert.deepEqual(sent(await say(bots[bot], group, owner, command)), [], `${bot} ${command}`);
+        const answers = sent(await say(bots[bot], group, owner, `${command}@TesteBot`));
+        assert.ok(answers.length, `${bot} ${command}@`);
+        for (const { payload } of answers.filter((call) => Number(call.payload.chat_id) === group.id)) assert.equal(Number(payload.receiver_user_id), owner.id, `${bot} ${command}@`);
+      }
+    });
+
+    it('no privado e nos comandos de um bot só, o @ continua dispensável', async () => {
+      assert.ok(sent(await say(bots.sorteio, chatOf(owner), owner, '/help')).length);
+      const [own] = sent(await say(bots.sorteio, group, owner, '/pix'));
+      assert.ok(own && !own.payload.receiver_user_id, '/pix é só do Sorteio');
     });
   });
 });

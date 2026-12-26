@@ -68,9 +68,34 @@ describe('texto do sorteio', () => {
 describe('mensagens', () => {
   it('ignora comandos endereçados a outro bot', () => {
     const { parseCommand } = require('../dist/core/telegram/message.js');
-    assert.deepEqual(parseCommand('/ban@TesteBot 2h spam', 'testebot'), { name: 'ban', args: '2h spam' });
+    assert.deepEqual(parseCommand('/ban@TesteBot 2h spam', 'testebot'), { name: 'ban', args: '2h spam', isAddressed: true });
+    assert.equal(parseCommand('/ban 2h', 'testebot').isAddressed, false);
     assert.equal(parseCommand('/ban@OutroBot', 'testebot'), null);
     assert.equal(parseCommand('oi /ban', 'testebot'), null);
+  });
+
+  it('em comando disputado, responde só a quem pediu e volta ao normal se o Telegram recusar', async () => {
+    const { Context, Telegram, TelegramError } = require('telegraf');
+    const { replyOnlyToSender } = require('../dist/core/telegram/ephemeral.js');
+    const { editHtml } = require('../dist/core/telegram/message.js');
+    const run = async (update, reject, action) => {
+      const sent = [];
+      const telegram = new Telegram('1:x');
+      telegram.callApi = async (method, payload) => {
+        sent.push([method, payload.chat_id, payload.receiver_user_id]);
+        if (reject && payload.receiver_user_id) throw new TelegramError({ error_code: 400, description: 'Bad Request' });
+        return { message_id: 1 };
+      };
+      const ctx = new Context({ update_id: 1, ...update }, telegram, { id: 1, username: 'testebot' });
+      await action(ctx, telegram);
+      return sent;
+    };
+    const command = { message: { message_id: 5, date: 1, from: { id: 7 }, chat: { id: -10, type: 'supergroup' }, text: '/help' } };
+    const talk = async (ctx, telegram) => { replyOnlyToSender(ctx); await telegram.sendMessage(-10, 'a'); await telegram.sendMessage(7, 'b'); };
+    assert.deepEqual(await run(command, false, talk), [['sendMessage', -10, 7], ['sendMessage', 7, undefined]]);
+    assert.deepEqual(await run(command, true, talk), [['sendMessage', -10, 7], ['sendMessage', -10, undefined], ['sendMessage', 7, undefined]]);
+    const press = { callback_query: { id: '1', from: { id: 7 }, data: 'x', message: { message_id: 0, ephemeral_message_id: 9, chat: { id: -10, type: 'supergroup' } } } };
+    assert.deepEqual(await run(press, false, (ctx) => editHtml(ctx, 'c')), [['editEphemeralMessageText', -10, 7]]);
   });
 
   it('divide textos longos em quebras de linha', () => {

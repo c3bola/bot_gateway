@@ -2,6 +2,7 @@ import type { Context, Telegram } from 'telegraf';
 import { TelegramError } from 'telegraf';
 import type { Chat, InlineKeyboardButton, InlineKeyboardMarkup, Message, User } from 'telegraf/types';
 import { MediaType, TelegramChat, TelegramUser } from '../api/types';
+import { editEphemeralText, ephemeralIdOf } from './ephemeral';
 
 /** Mensagem recebida com os campos opcionais que os bots consultam, sem depender do tipo exato. */
 export type IncomingMessage = Message.CommonMessage & {
@@ -41,13 +42,18 @@ export function mediaOf(message?: IncomingMessage): { type: MediaType; fileId: s
   return null;
 }
 
-export interface ParsedCommand { name: string; args: string }
+/** Métodos e campos da Bot API que a versão atual dos tipos do Telegraf ainda não conhece. */
+export const callTelegram = <T = unknown>(telegram: Telegram, method: string, payload: object): Promise<T> =>
+  (telegram.callApi as unknown as (method: string, payload: object) => Promise<T>).call(telegram, method, payload);
+
+/** `isAddressed`: a pessoa escreveu o @ deste bot, exigido nos comandos que outro bot do grupo também tem. */
+export interface ParsedCommand { name: string; args: string; isAddressed: boolean }
 
 /** Separa `/comando@bot argumentos`. Comandos endereçados a outro bot são ignorados. */
 export function parseCommand(text: string | undefined, botUsername: string): ParsedCommand | null {
   const match = /^\/([A-Za-z0-9_]+)(?:@([A-Za-z0-9_]+))?(?:\s+([\s\S]*))?$/.exec(text ?? '');
   if (!match || (match[2] && match[2].toLowerCase() !== botUsername.toLowerCase())) return null;
-  return { name: match[1].toLowerCase(), args: match[3]?.trim() ?? '' };
+  return { name: match[1].toLowerCase(), args: match[3]?.trim() ?? '', isAddressed: Boolean(match[2]) };
 }
 
 export const keyboard = (rows: InlineKeyboardButton[][]): InlineKeyboardMarkup => ({ inline_keyboard: rows });
@@ -79,7 +85,9 @@ export async function requirePrivate(ctx: Context): Promise<boolean> {
 
 /** Edita a mensagem do botão. Tocar duas vezes no mesmo botão não é erro. */
 export async function editHtml(ctx: Context, html: string, markup?: InlineKeyboardMarkup): Promise<void> {
-  await ctx.editMessageText(html, { parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: markup }).catch((error) => {
+  const extra = { parse_mode: 'HTML' as const, link_preview_options: { is_disabled: true }, reply_markup: markup };
+  const ephemeralId = ephemeralIdOf(ctx);
+  await (ephemeralId ? editEphemeralText(ctx, ephemeralId, html, extra) : ctx.editMessageText(html, extra)).catch((error: unknown) => {
     if (!isNotModified(error)) throw error;
   });
 }

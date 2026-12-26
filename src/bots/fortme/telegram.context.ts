@@ -6,7 +6,7 @@ import { FortmeRequestContext } from './api.types';
 const FORWARDED_MEDIA = ['photo', 'video', 'animation'] as const;
 
 /** Dados do Telegram que a API usa para decidir a resposta. Em botões, a mensagem respondida é a que abriu o menu. */
-export function buildContext(ctx: Context, botId: string, input: { args?: string; callbackData?: string }): FortmeRequestContext | null {
+export function buildContext(ctx: Context, botId: string, input: { args?: string; callbackData?: string; isAddressed?: boolean }): FortmeRequestContext | null {
   const { chat, from } = ctx;
   if (!chat || !from) return null;
   const message = messageOf(ctx) ?? (ctx.callbackQuery?.message as IncomingMessage | undefined);
@@ -35,5 +35,6 @@ export function buildContext(ctx: Context, botId: string, input: { args?: string
     telegramMediaType: mediaType,
     arguments: input.args || undefined,
     callbackData: input.callbackData,
+    isAddressed: input.isAddressed,
   };
 }

@@ -4,6 +4,7 @@ import { BotRuntime } from '../api/runtime';
 import { BotContext, CommandAccess } from '../api/types';
 import { once } from '../cache';
 import { answerCustomCommand } from './customCommands';
+import { replyOnlyToSender } from './ephemeral';
 import { IncomingMessage, messageOf, parseCommand, replyHtml, threadOf, toChat, toUser } from './message';
 import { renderTemplate, sendTemplate } from './templates';
 
@@ -34,10 +35,13 @@ export function registerCommands(bot: Telegraf, runtime: BotRuntime, handlers: R
     const command = ctx.from && !ctx.from.is_bot ? parseCommand(message?.text, ctx.me) : null;
     if (!command || !message) return next();
     try {
-      const context = await runtime.context(toUser(ctx.from!), toChat(ctx.chat!), command.name);
+      const context = await runtime.context(toUser(ctx.from!), toChat(ctx.chat!), command.name, command.isAddressed);
       const access = context.command!;
       const name = access.trigger.slice(1);
-      if (access.reason === 'unknown' || (!handlers[name] && !access.isCustom)) return await next();
+      // Sem o @, um comando que outro bot do grupo também tem é tratado como mensagem comum.
+      ctx.state.isForAnotherBot = access.reason === 'not_addressed';
+      if (['unknown', 'not_addressed'].includes(access.reason) || (!handlers[name] && !access.isCustom)) return await next();
+      if (access.isShared) replyOnlyToSender(ctx);
       if (context.userStatus !== 'active' || (!context.isEnabled && !options.allowedWhileDisabled?.includes(name))) return;
       const call: CommandCall = { name, invoked: command.name, args: command.args, message, context, access };
       if (access.allowed) await (access.isCustom ? answerCustomCommand(ctx, runtime, message, context, access) : handlers[name](ctx, call));

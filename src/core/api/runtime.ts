@@ -24,8 +24,8 @@ export class BotRuntime {
   /** Uma cópia roda o mesmo código, mas deixa as rotinas da comunidade (assinaturas) com o bot original. */
   constructor(readonly botId: string, readonly isCopy = false) {}
 
-  context(user: TelegramUser, chat?: TelegramChat, command?: string): Promise<BotContext> {
-    return this.call('POST', '/context', { user, chat, command });
+  context(user: TelegramUser, chat?: TelegramChat, command?: string, isAddressed?: boolean): Promise<BotContext> {
+    return this.call('POST', '/context', { user, chat, command, isAddressed });
   }
 
   /** Papel e permissão no grupo onde a ação vale, para botões usados em outro chat. */

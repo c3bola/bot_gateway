@@ -1,6 +1,6 @@
 import { Telegram } from 'telegraf';
 import { apiAssetUrl, isApiAsset } from '../../core/api/client';
-import { isPermanent, withRetry } from '../../core/telegram/message';
+import { callTelegram, isPermanent, withRetry } from '../../core/telegram/message';
 import { MediaKind, ParseMode, ReplyMarkup } from './api.types';
 
 export type Upload = string | { source: Buffer; filename: string };
@@ -21,10 +21,6 @@ export interface Target {
 }
 /** `ephemeral_message_id` só existe nas mensagens visíveis para uma pessoa. */
 export interface SentMessage { message_id: number; ephemeral_message_id?: number; photo?: { file_id: string }[] }
-
-/** Métodos e campos da Bot API que a versão atual dos tipos do Telegraf ainda não conhece. */
-export const callTelegram = <T = unknown>(telegram: Telegram, method: string, payload: object): Promise<T> =>
-  (telegram.callApi as unknown as (method: string, payload: object) => Promise<T>).call(telegram, method, payload);
 
 const METHODS: Record<Outgoing['type'], string> = {
   text: 'sendMessage', photo: 'sendPhoto', video: 'sendVideo', animation: 'sendAnimation', document: 'sendDocument',

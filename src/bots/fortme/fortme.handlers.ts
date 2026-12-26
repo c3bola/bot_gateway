@@ -12,7 +12,7 @@ import { remove } from './telegram.sender';
 
 /** Encaminha qualquer comando à API, que conhece os gatilhos e apelidos. Devolve `false` se a API não o atende. */
 export async function handleCommand(ctx: Context, runtime: BotRuntime, command: ParsedCommand, api: string): Promise<boolean> {
-  const payload = buildContext(ctx, runtime.botId, { args: command.args });
+  const payload = buildContext(ctx, runtime.botId, { args: command.args, isAddressed: command.isAddressed });
   if (!payload) return true;
   try {
     const result = await apiRequest<FortmeApiResponse>('POST', `${api}/commands/${encodeURIComponent(command.name)}`, payload, payload.correlationId);
