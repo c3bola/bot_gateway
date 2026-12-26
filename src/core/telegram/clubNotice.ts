@@ -55,13 +55,12 @@ export interface Confirmation { html: string; markup?: InlineKeyboardMarkup }
 export async function clubConfirmation(runtime: BotRuntime, userId: number, extraLines: string[] = []): Promise<Confirmation | null> {
   const [rights, payments] = await Promise.all([runtime.clubRights(userId), runtime.payments(userId)]);
   if (!rights) return null;
-  const left = daysLeft(rights.expiresAt);
   const benefits = benefitLines(rights);
   const buttons = rights.isSuspended ? [] : await clubGroupButtons(userId);
   const html = [
     payments.length > 1 ? '🎉 <b>Assinatura renovada!</b>' : '🎉 <b>Assinatura confirmada! Boas-vindas ao Clubinho!</b>', '',
-    `📦 <b>Plano:</b> ${esc(rights.planName)}`, `📆 <b>Válida até:</b> ${formatDate(rights.expiresAt)}`,
-    `⏰ <b>Restam:</b> ${plural(left, 'dia', 'dias')}`, ...(payments[0] ? [`💰 <b>Valor pago:</b> ${formatMoney(payments[0].amount)}`] : []), ...extraLines,
+    `📦 <b>Plano:</b> ${esc(rights.planName)}`, ...(rights.expiresAt
+      ? [`📆 <b>Válida até:</b> ${formatDate(rights.expiresAt)}`, `⏰ <b>Restam:</b> ${plural(daysLeft(rights.expiresAt), 'dia', 'dias')}`] : []), ...(payments[0] ? [`💰 <b>Valor pago:</b> ${formatMoney(payments[0].amount)}`] : []), ...extraLines,
     ...(rights.isSuspended ? ['', '⏸️ Os benefícios estão suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.']
       : benefits.length ? ['', '⭐ <b>Seus benefícios</b>', ...benefits] : []),
     ...(buttons.some((item) => item.url.includes('/+') || item.url.includes('joinchat')) ? ['', `🚪 O convite para o grupo é só seu, serve para uma entrada e vale por ${INVITE_DAYS} dias.`] : []),

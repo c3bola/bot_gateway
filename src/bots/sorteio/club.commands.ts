@@ -1,5 +1,5 @@
 import { BotRuntime } from '../../core/api/runtime';
-import { CashConfig, CashMonth, CashReport, ClubPlan } from '../../core/api/types';
+import { CashConfig, CashMonth, CashReport, ClubPlan, ClubRights } from '../../core/api/types';
 import { clubConfirmation, daysLeft } from '../../core/telegram/clubNotice';
 import { MAX_TITLE, syncClubMember, titleSummary } from '../../core/telegram/clubTitle';
 import { CommandHandler } from '../../core/telegram/commands';
@@ -22,11 +22,13 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
     assinatura: async (ctx) => {
       if (!await requirePrivate(ctx)) return;
       const subscriber = (await runtime.subscribers()).find((item) => item.telegramId === ctx.from!.id && item.status !== 'Inativo');
-      const rights = subscriber && await runtime.clubRights(ctx.from!.id);
+      const rights = await runtime.clubRights(ctx.from!.id);
+      if (!subscriber && rights) {
+        return replyHtml(ctx, `🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar dos sorteios exclusivos.\n${quotaLines(rights)}`);
+      }
       if (!subscriber) return replyHtml(ctx, '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.');
       await replyHtml(ctx, `📋 <b>Sua Assinatura</b>\n\n${subscriber.isSuspended ? '⏸️ <b>Status:</b> Benefícios suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.' : '✅ <b>Status:</b> Ativa'}\n${rights ? `📦 <b>Plano:</b> ${esc(rights.planName)}\n` : ''}📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n⏰ <b>Dias restantes:</b> ${daysLeft(subscriber.expiresAt)}\n💰 <b>Valor mensal:</b> ${formatMoney(subscriber.monthlyAmount)}${subscriber.customTag ? `\n🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : ''}`
-        + (rights?.group.limit ? `\n📣 <b>Divulgações nos grupos:</b> ${rights.group.available} de ${rights.group.limit}` : '')
-        + (rights?.channel.limit ? `\n📰 <b>No canal de notícias:</b> ${rights.channel.available} de ${rights.channel.limit}` : ''));
+        + quotaLines(rights));
     },
 
     pix: async (ctx) => {
@@ -101,6 +103,10 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
     },
   };
 }
+
+const quotaLines = (rights: ClubRights | null): string =>
+  (rights?.group.limit ? `\n📣 <b>Divulgações nos grupos:</b> ${rights.group.available} de ${rights.group.limit}` : '')
+  + (rights?.channel.limit ? `\n📰 <b>No canal de notícias:</b> ${rights.channel.available} de ${rights.channel.limit}` : '');
 
 /** Planos com preço definido, quando há mais de um para escolher. */
 function planLines(plans: ClubPlan[]): string {

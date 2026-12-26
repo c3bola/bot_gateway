@@ -1,6 +1,6 @@
 import { Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
-import { CLUB_TITLE, MAX_TITLE, syncClubMember, titleSummary } from '../../core/telegram/clubTitle';
+import { CLUB_TITLE, MAX_TITLE, syncClubMember, titleSummary, titleHolders } from '../../core/telegram/clubTitle';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { CommandCategory, commandMenu, helpText } from '../../core/telegram/help';
 import { esc, formatDate, fullName, mentionUser } from '../../core/telegram/html';
@@ -55,8 +55,8 @@ export function groupCommands(runtime: BotRuntime): Record<string, CommandHandle
       const userId = ctx.from!.id;
       if (!context.isSubscriber) return replyHtml(ctx, '❌ <b>Você não está no Clubinho</b>\n\nA escolha do título é um benefício da assinatura.');
       if (!args) {
-        const member = (await runtime.subscribers()).find((item) => item.telegramId === userId);
-        return replyHtml(ctx, `⭐ <b>Informações do Clubinho</b>\n\n<b>🏷️ Cargo atual:</b> ${esc(member?.customTag ?? CLUB_TITLE)}\n<b>📅 Válido até:</b> ${member ? formatDate(member.expiresAt) : '-'}\n\n<b>💡 Para alterar:</b>\n<code>/tag novo_cargo</code>\n\n<b>⚠️ Limite:</b> ${MAX_TITLE} caracteres`);
+        const [member, rights] = await Promise.all([titleHolders().then((list) => list.find((item) => item.telegramId === userId)), runtime.clubRights(userId)]);
+        return replyHtml(ctx, `⭐ <b>Informações do Clubinho</b>\n\n<b>🏷️ Cargo atual:</b> ${esc(member?.customTag ?? CLUB_TITLE)}${rights?.expiresAt ? `\n<b>📅 Válido até:</b> ${formatDate(rights.expiresAt)}` : ''}\n\n<b>💡 Para alterar:</b>\n<code>/tag novo_cargo</code>\n\n<b>⚠️ Limite:</b> ${MAX_TITLE} caracteres`);
       }
       if (args.length > MAX_TITLE) return replyHtml(ctx, `❌ <b>Cargo muito longo!</b>\n\nO Telegram permite no máximo <b>${MAX_TITLE} caracteres</b>; o seu tem ${args.length}.`);
       await runtime.saveClubTag(userId, args);

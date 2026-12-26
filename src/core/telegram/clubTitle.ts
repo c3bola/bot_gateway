@@ -1,6 +1,6 @@
 import { Telegram, TelegramError } from 'telegraf';
 import type { ChatMember, ChatMemberAdministrator } from 'telegraf/types';
-import { Community, Subscriber } from '../api/types';
+import { Community, TitleHolder } from '../api/types';
 import { activeBots, RunningBot } from '../running';
 import { esc } from './html';
 import { sleep, withRetry } from './message';
@@ -87,13 +87,13 @@ export async function demoteIn(telegram: Telegram, chatId: number, userId: numbe
 }
 
 /** Quem está em dia, sem punição e com o direito de falar com o grupo fechado. O título próprio é outro benefício. */
-export function clubTitleOf(subscriber: Subscriber | undefined): string | null {
+export function clubTitleOf(subscriber: TitleHolder | undefined): string | null {
   if (!subscriber || subscriber.status === 'Inativo' || subscriber.isSuspended || !subscriber.benefits.falarGrupoFechado) return null;
   return (subscriber.benefits.tagCustomizada && subscriber.customTag) || CLUB_TITLE;
 }
 
 /** Títulos que foram dados pelo Clubinho. Uma tag que a própria pessoa escolheu não é nossa para apagar. */
-const titlesOf = (subscriber: Subscriber | undefined): string[] => [CLUB_TITLE, ...(subscriber?.customTag ? [subscriber.customTag] : [])];
+const titlesOf = (subscriber: TitleHolder | undefined): string[] => [CLUB_TITLE, ...(subscriber?.customTag ? [subscriber.customTag] : [])];
 
 async function applyTag({ group, moderator }: ClubGroup, userId: number, title: string | null, known: string[]): Promise<boolean> {
   const { telegram } = moderator.telegraf;
@@ -153,12 +153,12 @@ async function applyEverywhere(userId: number, title: string | null, known: stri
   return result;
 }
 
-/** Assinaturas são da comunidade: qualquer bot em operação lê a mesma lista. */
-const subscribers = async (): Promise<Subscriber[]> => (await activeBots()[0]?.runtime.subscribers()) ?? [];
+/** Assinaturas são da comunidade: qualquer bot em operação lê a mesma lista. Os Super Admins vêm junto, com ou sem assinatura. */
+export const titleHolders = async (): Promise<TitleHolder[]> => (await activeBots()[0]?.runtime.titleHolders()) ?? [];
 
 /** Promove, corrige o título ou despromove, conforme a assinatura e as punições de agora. */
 export async function syncClubMember(userId: number): Promise<TitleResult> {
-  const subscriber = (await subscribers()).find((item) => item.telegramId === userId);
+  const subscriber = (await titleHolders()).find((item) => item.telegramId === userId);
   return applyEverywhere(userId, clubTitleOf(subscriber), titlesOf(subscriber));
 }
 
@@ -170,7 +170,10 @@ export async function restoreClubMember(userId: number): Promise<void> {
 
 /** Retira o cargo; no grupo exclusivo do Clubinho, retira também a pessoa. */
 export async function removeClubAccess(userId: number): Promise<TitleResult> {
-  const result = await applyEverywhere(userId, null, titlesOf((await subscribers()).find((item) => item.telegramId === userId)));
+  const holder = (await titleHolders()).find((item) => item.telegramId === userId);
+  // A assinatura de um Super Admin pode terminar, mas os benefícios dele não vêm dela.
+  if (holder?.isOwner) return applyEverywhere(userId, clubTitleOf(holder), titlesOf(holder));
+  const result = await applyEverywhere(userId, null, titlesOf(holder));
   for (const group of await exclusiveGroups()) {
     // Banir e liberar em seguida só remove: a pessoa pode voltar quando renovar.
     let outcome: 'absent' | 'removed' | 'failed' = 'failed';
@@ -209,7 +212,7 @@ export async function syncClubGroup(chatId: number): Promise<TitleResult> {
   }
   const total: TitleResult = { updated: [], failed: [] };
   if (!target) return total;
-  for (const subscriber of await subscribers()) {
+  for (const subscriber of await titleHolders()) {
     const title = clubTitleOf(subscriber);
     if (!title || !subscriber.telegramId) continue;
     const { updated, failed } = await applyEverywhere(subscriber.telegramId, title, titlesOf(subscriber), [target]);
@@ -245,7 +248,7 @@ export async function syncAllClub({ removeFormer = false } = {}): Promise<{ prom
   const totals = { promoted: 0, revoked: 0, failed: 0 };
   await clearStaffChats();
   const groups = await moderatedGroups();
-  for (const subscriber of await subscribers()) {
+  for (const subscriber of await titleHolders()) {
     if (!subscriber.telegramId) continue;
     const title = clubTitleOf(subscriber);
     const isFormer = subscriber.status === 'Inativo';

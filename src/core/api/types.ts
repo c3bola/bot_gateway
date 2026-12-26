@@ -157,10 +157,14 @@ export interface Subscriber {
   /** Punido agora: a assinatura continua, sem nenhum benefício. */
   isSuspended: boolean; benefits: ClubRights['benefits'];
 }
+/** Quem tem ou já teve o título do Clubinho. O Super Admin o tem sem assinar. */
+export interface TitleHolder extends Pick<Subscriber, 'name' | 'customTag' | 'status' | 'isSuspended' | 'benefits'> { telegramId: number; isOwner: boolean }
 export interface QuotaBalance { limit: number; used: number; reserved: number; available: number }
 /** O que a pessoa pode fazer agora, já com o plano e as exceções dela. */
 export interface ClubRights {
-  subscriptionId: number; planId: number; planName: string; expiresAt: string; cycleStart: string; renewsAt: string;
+  /** Nulos para um Super Admin que não assina. */
+  subscriptionId: number | null; expiresAt: string | null;
+  planId: number; planName: string; cycleStart: string; renewsAt: string;
   benefits: Record<'acoesPromocionais' | 'tagCustomizada' | 'bypassSlowMode' | 'falarGrupoFechado' | 'opinarDecisoes' | 'divulgacao' | 'votarBan' | 'publicarCombos', boolean>;
   group: QuotaBalance; channel: QuotaBalance; isSuspended: boolean;
 }

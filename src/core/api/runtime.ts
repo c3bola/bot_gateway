@@ -2,7 +2,7 @@ import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
   ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubRights, Community, CommunityPatch,
-  Extra, Giveaway, MembershipReport, MemberState, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TelegramChat, TelegramUser, Ticket,
+  Extra, Giveaway, MembershipReport, MemberState, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TitleHolder, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
 const query = (values: Record<string, string | number | undefined>): string => {
@@ -288,8 +288,12 @@ export class BotRuntime {
     return this.call('POST', '/subscriptions/ack', { subscriptionId, event });
   }
 
-  saveClubTag(userId: number, tag: string): Promise<Subscriber> {
+  saveClubTag(userId: number, tag: string): Promise<{ customTag: string | null }> {
     return this.call('PUT', '/subscriptions/tag', { userId, tag });
+  }
+
+  titleHolders(): Promise<TitleHolder[]> {
+    return this.call('GET', '/club/title-holders');
   }
 
   clubPlans(): Promise<ClubPlan[]> {
