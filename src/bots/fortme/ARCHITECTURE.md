@@ -4,7 +4,8 @@ O módulo é só interface: encaminha o contexto do Telegram para a `fnbr-api` e
 
 | Arquivo | Responsabilidade |
 |---|---|
-| `fortme.entry.ts` | Liga comandos e botões aos handlers e encerra os duelos vencidos, a cada minuto |
+| `fortme.entry.ts` | Usa o `api-bot.ts` e encerra os duelos vencidos, a cada minuto |
+| `api-bot.ts` | Liga comandos e botões à API; o FortCards usa o mesmo, com o caminho `/fortcards-bot` |
 | `fortme.handlers.ts` | Envia comandos e callbacks à API, mostra a espera das imagens e envia a foto de `/addelemental` |
 | `telegram.context.ts` | Monta o contexto (pessoa, chat, mensagem respondida) |
 | `telegram.response.ts` | Transforma a resposta da API em envio, edição ou aviso |

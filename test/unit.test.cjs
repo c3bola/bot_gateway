@@ -164,6 +164,16 @@ describe('cópia de bot', () => {
   });
 });
 
+describe('FortCards', () => {
+  it('confere a participação sem travar, e o que o bot não vê conta como fora', async () => {
+    const { joinedChats } = require('../dist/bots/fortcards/membership.js');
+    const status = { '@dentro': { status: 'member' }, '@dono': { status: 'creator' }, '@saiu': { status: 'left' }, '@restrito': { status: 'restricted', is_member: true }, '@restritofora': { status: 'restricted', is_member: false } };
+    const telegram = { getChatMember: async (chat) => { if (!status[chat]) throw new Error('chat not found'); return status[chat]; } };
+    assert.deepEqual(await joinedChats(telegram, 1, [...Object.keys(status), '@inexistente']), ['@dentro', '@dono', '@restrito']);
+    assert.deepEqual(await joinedChats(telegram, 1, []), []);
+  });
+});
+
 describe('lista de bloqueios', () => {
   it('barra convites, subdomínios e tudo abaixo do endereço, sem atingir nomes parecidos', () => {
     const { findBlocked } = require('../dist/bots/guardaoi/filters.js');

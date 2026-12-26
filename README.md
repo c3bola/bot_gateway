@@ -86,7 +86,7 @@ Telegram
 
 ## Current implementation
 
-Active, online bots are loaded from `bot_engine.tb_bot`. The **database category** selects the module: `Engajamento` → `fortme`, `Moderação` → `guardaoi`, `Sorteios` → `sorteio`. The `ioguard` bot (GuardaOi's test environment) uses the `guardaoi` module. Bots with any other category are skipped with a warning.
+Active, online bots are loaded from `bot_engine.tb_bot`. The **database category** selects the module: `Engajamento` → `fortme`, `Moderação` → `guardaoi`, `Sorteios` → `sorteio`, `Coleção de Cards` → `fortcards`. The `ioguard` bot (GuardaOi's test environment) uses the `guardaoi` module. Bots with any other category are skipped with a warning.
 
 The gateway only reads the bot list from PostgreSQL. Everything else goes through `fnbr-api`:
 
@@ -99,7 +99,7 @@ The gateway only reads the bot list from PostgreSQL. Everything else goes throug
 
 A command runs only if the API allows it: the database row decides whether it exists, its aliases, who may use it and in which groups. Adding one means a row in `fnbr-api/src/database/bot_engine.sql` and a handler with the same trigger in the bot module.
 
-Internal routes, authenticated with `GATEWAY_SECRET`: `/api/cache/invalidate`, `/internal/bots/:botId/moderate`, `/internal/giveaways/publish`, `/internal/giveaways/result`, `/internal/subscriptions/revoke` and `/internal/fortme/delivery` (images from the image worker).
+Internal routes, authenticated with `GATEWAY_SECRET`: `/api/cache/invalidate`, `/internal/bots/:botId/moderate`, `/internal/bots/:botId/memberships` (which of the given chats a person is in), `/internal/giveaways/publish`, `/internal/giveaways/result`, `/internal/subscriptions/revoke` and `/internal/fortme/delivery` (images from the image worker).
 
 ## Development
 

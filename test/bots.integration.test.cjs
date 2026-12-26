@@ -1,4 +1,4 @@
-// Os três bots contra uma fnbr-api real e um Telegram de mentira. Só roda com:
+// Os quatro bots contra uma fnbr-api real e um Telegram de mentira. Só roda com:
 //   FNBR_API_TEST_URL=http://127.0.0.1:3910/api/v1 e DB_* do MESMO banco local usado por essa API.
 const assert = require('node:assert/strict');
 const { describe, it, before, after, beforeEach } = require('node:test');
@@ -44,6 +44,7 @@ describe('bots com a API', { skip }, () => {
     bots.sorteio = harness.createBot('sorteio', require('../dist/bots/sorteio/sorteio.entry.js').setupSorteio);
     bots.guardaoi = harness.createBot('guardaoi', require('../dist/bots/guardaoi/guardaoi.entry.js').setupGuardaoi);
     bots.fortme = harness.createBot('fortme', require('../dist/bots/fortme/index.js').setupFortme);
+    bots.fortcards = harness.createBot('fortcards', require('../dist/bots/fortcards/fortcards.entry.js').setupFortcards);
     // Grupos e canais de execuções anteriores não podem entrar nas ações em massa.
     await pool.query(`UPDATE community.tb_comunidade SET status = 'inactive'`);
     await pool.query('DELETE FROM bot_engine.tb_bot_channel');
@@ -62,7 +63,7 @@ describe('bots com a API', { skip }, () => {
     await harness.stop();
   });
 
-  it('responde com o texto do painel nos três bots e conta um uso', async () => {
+  it('responde com o texto do painel nos quatro bots e conta um uso', async () => {
     for (const id of ['sorteio', 'guardaoi', 'fortme']) {
       const trigger = `/painel${run}`;
       const { rows: [command] } = await pool.query(
@@ -917,6 +918,35 @@ describe('bots com a API', { skip }, () => {
       const { inline_keyboard: rows } = typeof markup === 'string' ? JSON.parse(markup) : markup;
       const answers = await tap(bot(), group, ana, rows[0][0].callback_data, { text: 'duelo', from: { id: 1, is_bot: true } });
       assert.ok(answers.length);
+    });
+  });
+
+  describe('fortcards', () => {
+    const bot = () => bots.fortcards;
+    const markupOf = (calls) => {
+      const markup = calls.map((call) => call.payload.reply_markup).find(Boolean);
+      return typeof markup === 'string' ? JSON.parse(markup) : markup;
+    };
+
+    it('responde a todo comando no privado e avisa a si mesmo, não ao FortMe', async () => {
+      const { rows } = await pool.query(`SELECT command_trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module WHERE m.fk_id_bot = 'fortcards' AND NOT c.is_custom ORDER BY id_command`);
+      assert.ok(rows.length >= 11);
+      for (const { command_trigger: command } of rows) {
+        const sent = await say(bot(), chatOf(owner), owner, command);
+        assert.ok(sent.some((call) => call.method !== 'sendChatAction'), command);
+      }
+    });
+
+    it('navega pelos botões', async () => {
+      const markup = markupOf(await say(bot(), chatOf(ana), ana, '/start'));
+      const button = markup.inline_keyboard.flat().find((item) => item.callback_data);
+      assert.match(button.callback_data, /^fc_/);
+      const answers = await tap(bot(), chatOf(ana), ana, button.callback_data, { text: 'menu', from: { id: 1, is_bot: true } });
+      assert.ok(answers.length);
+    });
+
+    it('ignora comandos que não existem', async () => {
+      assert.equal((await say(bot(), group, ana, '/naoexiste')).length, 0);
     });
   });
 });

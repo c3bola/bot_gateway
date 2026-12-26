@@ -2,20 +2,12 @@ import { Telegraf } from 'telegraf';
 import { apiRequest } from '../../core/api/client';
 import { BotRuntime } from '../../core/api/runtime';
 import { every, Schedule } from '../../core/jobs/schedule';
-import { registerCommands } from '../../core/telegram/commands';
-import { messageOf, parseCommand } from '../../core/telegram/message';
-import { handleCallback, handleCommand } from './fortme.handlers';
+import { setupApiBot } from './api-bot';
 import { edit, send } from './telegram.sender';
 
 /** O FortMe é só interface: a API recebe todo comando e botão e devolve o que mostrar. */
 export function setupFortme(bot: Telegraf, runtime: BotRuntime): Schedule[] {
-  bot.use(async (ctx, next) => {
-    const command = ctx.from && !ctx.from.is_bot ? parseCommand(messageOf(ctx)?.text, ctx.me) : null;
-    if (!command || !await handleCommand(ctx, runtime, command)) return next();
-  });
-  // Sem comandos próprios aqui: só os criados no painel, que a API do FortMe não conhece.
-  registerCommands(bot, runtime, {});
-  bot.on('callback_query', (ctx) => 'data' in ctx.callbackQuery ? handleCallback(ctx, runtime, ctx.callbackQuery.data) : undefined);
+  setupApiBot(bot, runtime, '/fortme');
   return [every(60, `duelos de ${runtime.botId}`, () => closeExpiredDuels(bot, runtime))];
 }
 

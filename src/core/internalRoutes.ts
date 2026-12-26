@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'util';
 import { FastifyInstance, FastifyReply } from 'fastify';
+import { joinedChats } from '../bots/fortcards/membership';
 import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.actions';
 import { applyCurrentPermissions, setGroupStateFromPanel } from '../bots/guardaoi/nightmode';
 import { closeTicketFromPanel, replyTicketFromPanel } from '../bots/guardaoi/support';
@@ -63,6 +64,12 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.post<{ Params: { botId: string }; Body: { chatId?: number } }>('/internal/bots/:botId/presence', async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot ? reconcilePresence(bot.telegraf.telegram, bot.runtime, request.body?.chatId) : unavailable(reply, request.params.botId);
+    });
+
+    // Missões do FortCards que pedem para participar de um canal ou grupo.
+    routes.post<{ Params: { botId: string }; Body: { userId: number; chats: string[] } }>('/internal/bots/:botId/memberships', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      return bot ? { joined: await joinedChats(bot.telegraf.telegram, request.body.userId, request.body.chats) } : unavailable(reply, request.params.botId);
     });
 
     routes.post<{ Params: { botId: string } }>('/internal/bots/:botId/start', async (request, reply) => {

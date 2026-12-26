@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Telegraf } from 'telegraf';
 import type { Update } from 'telegraf/types';
+import { setupFortcards } from '../bots/fortcards/fortcards.entry';
 import { setupFortme } from '../bots/fortme';
 import { setupGuardaoi } from '../bots/guardaoi/guardaoi.entry';
 import { setupSorteio } from '../bots/sorteio/sorteio.entry';
@@ -17,10 +18,10 @@ import { reportError } from './telegram/logs';
 import { presenceSchedules } from './telegram/presence';
 import { registerWebhook } from './telegram/webhook';
 
-const KIND_BY_CATEGORY: Record<string, BotKind> = { 'Engajamento': 'fortme', 'Moderação': 'guardaoi', 'Sorteios': 'sorteio' };
+const KIND_BY_CATEGORY: Record<string, BotKind> = { 'Engajamento': 'fortme', 'Moderação': 'guardaoi', 'Sorteios': 'sorteio', 'Coleção de Cards': 'fortcards' };
 /** O IO Guard é o ambiente de testes do GuardaOi, com dados e comandos próprios. */
 const KIND_BY_ID: Record<string, BotKind> = { ioguard: 'guardaoi' };
-const SETUP: Record<BotKind, (bot: Telegraf, runtime: BotRuntime) => Schedule[]> = { fortme: setupFortme, guardaoi: setupGuardaoi, sorteio: setupSorteio };
+const SETUP: Record<BotKind, (bot: Telegraf, runtime: BotRuntime) => Schedule[]> = { fortme: setupFortme, guardaoi: setupGuardaoi, sorteio: setupSorteio, fortcards: setupFortcards };
 
 const kindOf = ({ id_bot, category, fk_id_source_bot }: ActiveBot): BotKind | undefined => KIND_BY_ID[fk_id_source_bot ?? id_bot] ?? KIND_BY_CATEGORY[category];
 

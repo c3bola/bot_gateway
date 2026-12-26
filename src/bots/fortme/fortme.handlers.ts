@@ -11,11 +11,11 @@ import { applyToMessage, sendResponse } from './telegram.response';
 import { remove } from './telegram.sender';
 
 /** Encaminha qualquer comando à API, que conhece os gatilhos e apelidos. Devolve `false` se a API não o atende. */
-export async function handleCommand(ctx: Context, runtime: BotRuntime, command: ParsedCommand): Promise<boolean> {
+export async function handleCommand(ctx: Context, runtime: BotRuntime, command: ParsedCommand, api: string): Promise<boolean> {
   const payload = buildContext(ctx, runtime.botId, { args: command.args });
   if (!payload) return true;
   try {
-    const result = await apiRequest<FortmeApiResponse>('POST', `/fortme/commands/${encodeURIComponent(command.name)}`, payload, payload.correlationId);
+    const result = await apiRequest<FortmeApiResponse>('POST', `${api}/commands/${encodeURIComponent(command.name)}`, payload, payload.correlationId);
     if (result.status === 'processing') await sendPending(ctx, payload, result, payload.telegramMessageId);
     else if (result.response) await sendResponse(ctx, result.response);
     else if (result.error) await replyHtml(ctx, `❌ ${esc(result.error)}`);
@@ -27,11 +27,11 @@ export async function handleCommand(ctx: Context, runtime: BotRuntime, command: 
   return true;
 }
 
-export async function handleCallback(ctx: Context, runtime: BotRuntime, callbackData: string): Promise<void> {
+export async function handleCallback(ctx: Context, runtime: BotRuntime, callbackData: string, api: string): Promise<void> {
   const payload = buildContext(ctx, runtime.botId, { callbackData });
   if (!payload) return;
   try {
-    const result = await apiRequest<FortmeApiResponse>('POST', '/fortme/callbacks', payload, payload.correlationId);
+    const result = await apiRequest<FortmeApiResponse>('POST', `${api}/callbacks`, payload, payload.correlationId);
     if (result.status === 'processing') {
       await ctx.answerCbQuery().catch(() => undefined);
       await sendPending(ctx, payload, result);
