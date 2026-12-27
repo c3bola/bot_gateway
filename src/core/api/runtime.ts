@@ -397,7 +397,17 @@ export class BotRuntime {
 
   // ---- Mercado Pago (cadastro prévio e escolha de plano PIX) ----
   async mercadoPagoProfile(telegramUserId: number): Promise<MercadoPagoProfile | null> {
-    return (await orNull(this.call<{ profile: MercadoPagoProfile | null }>('GET', `/mercado-pago/profile/${telegramUserId}`)))?.profile ?? null;
+    return (await this.registrationStatus(telegramUserId)).profile;
+  }
+
+  /** O cadastro e se a pessoa ainda aceita a dica para fazê-lo. */
+  async registrationStatus(telegramUserId: number): Promise<{ profile: MercadoPagoProfile | null; remindersEnabled: boolean }> {
+    const status = await orNull(this.call<{ profile: MercadoPagoProfile | null; remindersEnabled?: boolean }>('GET', `/mercado-pago/profile/${telegramUserId}`));
+    return { profile: status?.profile ?? null, remindersEnabled: status?.remindersEnabled ?? true };
+  }
+
+  setRegistrationReminders(user: TelegramUser, isEnabled: boolean): Promise<void> {
+    return this.call('PUT', '/mercado-pago/reminders', { user, isEnabled });
   }
 
   saveMercadoPagoProfile(input: { user: TelegramUser; fullName: string; cpf: string; email?: string | null }): Promise<MercadoPagoProfile> {

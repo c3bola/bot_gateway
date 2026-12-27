@@ -2,11 +2,11 @@ import { Context, Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { ClubPlan } from '../../core/api/types';
 import { once } from '../../core/cache';
-import { CommandHandler } from '../../core/telegram/commands';
+import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { respond } from '../../core/telegram/customCommands';
 import { esc, formatMoney, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, IncomingMessage, keyboard, mediaOf, messageOf, repliedMessage, replyHtml, requirePrivate, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
+import { button, editHtml, IncomingMessage, keyboard, mediaOf, messageOf, repliedMessage, replyHtml, requirePrivate, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
 import { getDraft } from './mp.registration';
 
 /** Intervalo mínimo entre duas dicas para a mesma pessoa: junta as interações seguidas numa só. */
@@ -16,6 +16,7 @@ const PERIODS = [['mensal', 1], ['trimestral', 3], ['semestral', 6], ['anual', 1
 
 const NUDGE = '💡 <b>Dica:</b> cadastre seus dados com /cadastro e a sua assinatura do Clubinho passa a ser liberada <b>automaticamente</b> assim que o PIX chega, sem esperar um administrador. Leva menos de um minuto.';
 const registerButton = () => keyboard([[button('📝 Fazer cadastro automático', 'mp_reg_start')]]);
+const nudgeButtons = () => keyboard([[button('📝 Fazer cadastro automático', 'mp_reg_start')], [button('🔕 Não avisar mais', 'mp_tip_off')]]);
 
 /** Preço de cada plano por período; sem planos com preço, o valor mínimo do Clubinho. */
 export function planTable(plans: ClubPlan[], baseValue: number): string {
@@ -96,12 +97,24 @@ export async function handleReceiptMessage(ctx: Context, runtime: BotRuntime, me
   return true;
 }
 
+/** O botão da dica que a desliga, e o que a liga de novo. A escolha fica no banco e vale também nas cópias do bot. */
+export function registerReminderButtons(bot: Telegraf, runtime: BotRuntime): void {
+  registerAction(bot, runtime, /^mp_tip_off$/, 'community', async (ctx) => {
+    await runtime.setRegistrationReminders(toUser(ctx.from!), false);
+    await editHtml(ctx, '🔕 <b>Pronto!</b> Não vou mais avisar sobre o cadastro automático.\n\nSe mudar de ideia, use /cadastro quando quiser.', keyboard([[button('🔔 Voltar a avisar', 'mp_tip_on')]]));
+  });
+  registerAction(bot, runtime, /^mp_tip_on$/, 'community', async (ctx) => {
+    await runtime.setRegistrationReminders(toUser(ctx.from!), true);
+    await editHtml(ctx, NUDGE, nudgeButtons());
+  });
+}
+
 /** O que não leva a dica: o próprio cadastro e o que já explica como fazê-lo. */
 const SKIP = /^\/(start|cadastro|cadastropix|cadastro_pix|comprovante|recibo)\b/i;
 
 /**
  * Depois de cada interação com o bot, quem não tem o cadastro automático recebe no privado a dica para fazer.
- * Interações seguidas dentro de alguns minutos geram uma dica só.
+ * Interações seguidas dentro de alguns minutos geram uma dica só, e quem a desligou não recebe mais.
  */
 export function nudgeRegistration(bot: Telegraf, runtime: BotRuntime): void {
   bot.use(async (ctx, next) => {
@@ -115,8 +128,9 @@ export function nudgeRegistration(bot: Telegraf, runtime: BotRuntime): void {
     try {
       if (await getDraft(runtime.botId, user.id)) return;
       if (!await once(`mp-nudge:${runtime.botId}:${user.id}`, NUDGE_SECONDS)) return;
-      if (await runtime.mercadoPagoProfile(user.id)) return;
-      await sendPrivate(ctx.telegram, user.id, NUDGE, registerButton());
+      const { profile, remindersEnabled } = await runtime.registrationStatus(user.id);
+      if (profile || !remindersEnabled) return;
+      await sendPrivate(ctx.telegram, user.id, NUDGE, nudgeButtons());
     } catch (error) {
       console.warn('[Cadastro] A dica não foi enviada:', error instanceof Error ? error.message : error);
     }

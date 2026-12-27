@@ -14,7 +14,7 @@ import { generalCommands } from './general.commands';
 import { giveawayCommands, registerGiveawayButtons } from './giveaway.commands';
 import { registerMercadoPagoPaymentButtons } from './mp.payments';
 import { handleMercadoPagoRegistrationMessage, mercadoPagoCommands, registerMercadoPagoRegistrationButtons } from './mp.registration';
-import { handleReceiptMessage, nudgeRegistration, receiptCommands } from './onboarding';
+import { handleReceiptMessage, nudgeRegistration, receiptCommands, registerReminderButtons } from './onboarding';
 
 const ROUTINE_TIME = '06:00';
 const TWO_DAYS = 2 * 86_400;
@@ -30,6 +30,7 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerGiveawayButtons(bot, runtime);
   registerMercadoPagoRegistrationButtons(bot, runtime);
   registerMercadoPagoPaymentButtons(bot, runtime);
+  registerReminderButtons(bot, runtime);
 
   bot.on('message', async (ctx) => {
     const message = messageOf(ctx);

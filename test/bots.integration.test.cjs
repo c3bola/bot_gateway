@@ -180,6 +180,23 @@ describe('bots com a API', { skip }, () => {
       assert.deepEqual(rows, [{ months_added: 3, amount: 9 }]);
     });
 
+    it('a dica do cadastro tem um botão que a desliga, e a escolha fica guardada', async () => {
+      const dora = person(8, 'Dora');
+      const isTip = (call) => /cadastre seus dados com \/cadastro/.test(textOf(call));
+      const interact = async () => {
+        // Sem esperar o intervalo entre duas dicas.
+        harness.store.delete(`fnbr:once:mp-nudge:sorteio:${dora.id}`);
+        return (await say(bots.sorteio, chatOf(dora), dora, '/pix')).filter(isTip);
+      };
+      const [tip] = await interact();
+      assert.equal(tip.payload.chat_id, dora.id);
+      assert.deepEqual(tip.payload.reply_markup.inline_keyboard.flat().map((item) => item.callback_data), ['mp_reg_start', 'mp_tip_off']);
+      assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, 'mp_tip_off')), /Não vou mais avisar/);
+      assert.deepEqual(await interact(), []);
+      assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, 'mp_tip_on')), /cadastre seus dados/);
+      assert.equal((await interact()).length, 1);
+    });
+
     it('responde aos comandos ativos da comunidade e ignora comandos admin removidos', async () => {
       for (const command of ['/help', '/start', '/pix', '/regulamento']) assert.ok((await say(bots.sorteio, chatOf(owner), owner, command)).length, command);
       for (const removed of ['/novosorteio', '/setbase', '/newadm', '/log']) assert.equal((await say(bots.sorteio, chatOf(owner), owner, removed)).length, 0, removed);
@@ -946,6 +963,10 @@ describe('bots com a API', { skip }, () => {
       assert.match(button.callback_data, /^fc_/);
       const answers = await tap(bot(), chatOf(ana), ana, button.callback_data, { text: 'menu', from: { id: 1, is_bot: true } });
       assert.ok(answers.length);
+    });
+
+    it('o link de um pedido em aberto chega pelo /start', async () => {
+      assert.match(texts(await say(bot(), chatOf(ana), ana, `/start t_${require('node:crypto').randomUUID()}`)), /troca não existe mais/);
     });
 
     it('ignora comandos que não existem', async () => {

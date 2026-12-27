@@ -219,12 +219,12 @@ describe('cópia de bot', () => {
 });
 
 describe('FortCards', () => {
-  it('confere a participação sem travar, e o que o bot não vê conta como fora', async () => {
-    const { joinedChats } = require('../dist/bots/fortcards/membership.js');
+  it('confere a participação sem travar, e o que o bot não vê não conta como saída', async () => {
+    const { checkChats } = require('../dist/bots/fortcards/membership.js');
     const status = { '@dentro': { status: 'member' }, '@dono': { status: 'creator' }, '@saiu': { status: 'left' }, '@restrito': { status: 'restricted', is_member: true }, '@restritofora': { status: 'restricted', is_member: false } };
     const telegram = { getChatMember: async (chat) => { if (!status[chat]) throw new Error('chat not found'); return status[chat]; } };
-    assert.deepEqual(await joinedChats(telegram, 1, [...Object.keys(status), '@inexistente']), ['@dentro', '@dono', '@restrito']);
-    assert.deepEqual(await joinedChats(telegram, 1, []), []);
+    assert.deepEqual(await checkChats(telegram, 1, [...Object.keys(status), '@inexistente']), { joined: ['@dentro', '@dono', '@restrito'], left: ['@saiu', '@restritofora'] });
+    assert.deepEqual(await checkChats(telegram, 1, []), { joined: [], left: [] });
   });
 });
 

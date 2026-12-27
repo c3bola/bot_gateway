@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'util';
 import { FastifyInstance, FastifyReply } from 'fastify';
-import { joinedChats } from '../bots/fortcards/membership';
+import { checkChats } from '../bots/fortcards/membership';
 import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.actions';
 import { applyCurrentPermissions, setGroupStateFromPanel } from '../bots/guardaoi/nightmode';
 import { closeTicketFromPanel, replyTicketFromPanel } from '../bots/guardaoi/support';
@@ -74,7 +74,7 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     // Missões do FortCards que pedem para participar de um canal ou grupo.
     routes.post<{ Params: { botId: string }; Body: { userId: number; chats: string[] } }>('/internal/bots/:botId/memberships', async (request, reply) => {
       const bot = bots.get(request.params.botId);
-      return bot ? { joined: await joinedChats(bot.telegraf.telegram, request.body.userId, request.body.chats) } : unavailable(reply, request.params.botId);
+      return bot ? checkChats(bot.telegraf.telegram, request.body.userId, request.body.chats) : unavailable(reply, request.params.botId);
     });
 
     // Aviso no privado de uma pessoa. A recusa do Telegram volta na resposta, para a API saber se vale tentar de novo.
