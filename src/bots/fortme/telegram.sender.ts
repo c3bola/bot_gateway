@@ -40,10 +40,17 @@ export async function resolveFile(source: { fileId?: string; fileUrl?: string; f
   return { source: Buffer.from(await response.arrayBuffer()), filename: source.fileName ?? new URL(url).pathname.split('/').at(-1)! };
 }
 
+/** O limite conta só o que se lê: cortar o HTML no meio de uma etiqueta faria o Telegram recusar a mensagem. */
+function fit(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const visible = text.replace(/<[^>]*>/g, '');
+  return visible.replace(/&(?:lt|gt|amp|quot|#\d+);/g, '.').length <= limit ? text : visible.slice(0, limit).replace(/&[^;\s]*$/, '');
+}
+
 export function contentFields({ type, text, file, parseMode, markup }: Outgoing): Record<string, unknown> {
   const body = type === 'text'
-    ? { text: (text || ' ').slice(0, TEXT_LIMIT), link_preview_options: { is_disabled: true } }
-    : { [type]: file, caption: text?.slice(0, CAPTION_LIMIT) };
+    ? { text: fit(text || ' ', TEXT_LIMIT), link_preview_options: { is_disabled: true } }
+    : { [type]: file, caption: text && fit(text, CAPTION_LIMIT) };
   return { ...body, parse_mode: parseMode ?? 'HTML', reply_markup: markup };
 }
 

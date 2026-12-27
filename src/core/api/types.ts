@@ -165,10 +165,12 @@ export interface ClubRights {
   /** Nulos para um Super Admin que não assina. */
   subscriptionId: number | null; expiresAt: string | null;
   planId: number; planName: string; cycleStart: string; renewsAt: string;
-  benefits: Record<'acoesPromocionais' | 'tagCustomizada' | 'bypassSlowMode' | 'falarGrupoFechado' | 'opinarDecisoes' | 'divulgacao' | 'votarBan' | 'publicarCombos', boolean>;
+  benefits: Record<'acoesPromocionais' | 'tagCustomizada' | 'bypassSlowMode' | 'falarGrupoFechado' | 'opinarDecisoes' | 'divulgacao' | 'votarBan' | 'publicarCombos' | 'receberCards', boolean>;
   group: QuotaBalance; channel: QuotaBalance; isSuspended: boolean;
+  /** Skins do Clube por mês no FortCards. Zero sem o benefício `receberCards`. */
+  cardQuota: number;
 }
-export interface ClubPlan { id: number; name: string; isDefault: boolean; monthlyPrice: number | null; groupQuota: number; channelQuota: number; cycleDays: number }
+export interface ClubPlan { id: number; name: string; isDefault: boolean; monthlyPrice: number | null; groupQuota: number; channelQuota: number; cardQuota: number; cycleDays: number; benefits: ClubRights['benefits'] }
 export interface Promotion {
   id: string; kind: 'group' | 'channel'; status: string; user: Person; chatId: number; messageId: number; groupName: string | null; caption: string | null;
   fileId: string | null; captionEntities: MessageEntity[]; reviewChatId: number | null; reviewThreadId: number | null; reviewMessageId: number | null;

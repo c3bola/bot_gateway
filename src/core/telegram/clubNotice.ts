@@ -19,10 +19,11 @@ const BENEFITS: [keyof ClubRights['benefits'], string][] = [
   ['votarBan', '🗳️ Votar nos banimentos'], ['publicarCombos', '🎨 Publicar combos no site'],
 ];
 
-const benefitLines = ({ benefits, group, channel }: ClubRights): string[] => [
+const benefitLines = ({ benefits, group, channel, cardQuota }: ClubRights): string[] => [
   ...BENEFITS.filter(([key]) => benefits[key]).map(([, label]) => label),
   ...(benefits.divulgacao && group.limit ? [`📣 ${plural(group.limit, 'divulgação', 'divulgações')} nos grupos por ciclo`] : []),
   ...(benefits.divulgacao && channel.limit ? [`📰 ${plural(channel.limit, 'divulgação', 'divulgações')} no canal de notícias por ciclo`] : []),
+  ...(cardQuota ? [`🃏 ${plural(cardQuota, 'skin', 'skins')} do Clube por mês no FortCards`] : []),
 ];
 
 /** Quem já está no grupo do Clubinho recebe o endereço dele; quem não está, um convite que só serve para uma entrada. */
