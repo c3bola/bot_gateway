@@ -13,6 +13,7 @@ import { sameSecret } from './internalAuth';
 import { Schedule } from './jobs/schedule';
 import { ActiveBot, botRepository } from './repositories/BotRepository';
 import { BotKind, BotRuntimeStatus, runningBots, RunningBot } from './running';
+import { registerBlockedChats } from './telegram/blockedChats';
 import { registerLifecycle } from './telegram/lifecycle';
 import { reportError } from './telegram/logs';
 import { presenceSchedules } from './telegram/presence';
@@ -87,6 +88,7 @@ export class BotRegistry {
     const telegraf = new Telegraf(token, { telegram: { apiRoot: config.TELEGRAM_API_ROOT, webhookReply: false } });
     const runtime = new BotRuntime(id, Boolean(source));
     telegraf.catch((error, ctx) => reportError(telegraf, runtime, error, { updateType: ctx.updateType, chatId: ctx.chat?.id, userId: ctx.from?.id }));
+    registerBlockedChats(telegraf, runtime);
     registerLifecycle(telegraf, runtime);
     this.schedules.push(...SETUP[kind](telegraf, runtime), ...presenceSchedules(telegraf.telegram, runtime));
     this.bots.set(id, { id, kind, telegraf, runtime, status: 'online' });

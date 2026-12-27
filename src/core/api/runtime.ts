@@ -16,8 +16,8 @@ const orNull = <T>(request: Promise<T>): Promise<T | null> => request.catch((err
   throw error;
 });
 
-export type CacheScope = 'communities' | 'admins' | 'channels' | 'commands' | 'blacklist' | 'extras';
-const ALL_SCOPES: CacheScope[] = ['communities', 'admins', 'channels', 'commands', 'blacklist', 'extras'];
+export type CacheScope = 'communities' | 'admins' | 'channels' | 'commands' | 'blacklist' | 'extras' | 'blocked';
+const ALL_SCOPES: CacheScope[] = ['communities', 'admins', 'channels', 'commands', 'blacklist', 'extras', 'blocked'];
 
 /** Operações da API feitas em nome de um bot. Regras e dados ficam lá; aqui há apenas cache de leitura. */
 export class BotRuntime {
@@ -40,6 +40,12 @@ export class BotRuntime {
   // ---- Presença do bot e das pessoas ----
   knownChats(): Promise<{ chatId: number; presence: 'present' | 'absent' | 'unknown' }[]> {
     return this.call('GET', '/presence');
+  }
+
+  /** Grupos e canais bloqueados no painel. Sem resposta da API ninguém é tratado como bloqueado. */
+  async isBlocked(chatId: number): Promise<boolean> {
+    const chats = await cached(this.key('blocked'), 600, () => this.call<number[]>('GET', '/blocked-chats')).catch((): number[] => []);
+    return chats.includes(chatId);
   }
 
   reportPresence(chatId: number, report: PresenceReport): Promise<{ applied: boolean; presence: string }> {

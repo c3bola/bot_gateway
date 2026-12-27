@@ -82,7 +82,6 @@ Telegram
 - [Scalability](doc/scalability.md)
 - [Observability](doc/observability.md)
 - [Security and Reliability](doc/security-and-reliability.md)
-- [Implementation Plan](doc/implementation-plan.md)
 
 ## Current implementation
 

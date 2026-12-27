@@ -18,7 +18,7 @@ export const isInChat = (member: ChatMember): boolean =>
   !['left', 'kicked'].includes(member.status) && !(member.status === 'restricted' && !member.is_member);
 
 /** O Telegram responde 403 quando o bot não está mais no chat. Qualquer outra falha não prova nada. */
-const isRemoved = (error: unknown): boolean => error instanceof TelegramError
+export const isRemoved = (error: unknown): boolean => error instanceof TelegramError
   && error.code === 403 && /kicked|not a member|blocked/i.test(error.description);
 
 export const describeMember = (member: ChatMember): Pick<PresenceReport, 'presence' | 'botStatus' | 'rights'> => ({

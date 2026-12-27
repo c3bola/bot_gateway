@@ -82,6 +82,7 @@ function createBot(id, setup) {
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Bot', username: 'TesteBot' };
   bot.catch((error) => { throw error; });
   const runtime = new BotRuntime(id);
+  require('../dist/core/telegram/blockedChats.js').registerBlockedChats(bot, runtime);
   require('../dist/core/telegram/lifecycle.js').registerLifecycle(bot, runtime);
   const { runningBots } = require('../dist/core/running.js');
   runningBots.set(id, { id, kind: id, telegraf: bot, runtime, status: 'online' });

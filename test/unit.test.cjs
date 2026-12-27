@@ -253,3 +253,46 @@ describe('apresentação do bot de sorteio', () => {
     assert.match(require('../dist/bots/sorteio/onboarding.js').planTable([], 5), /Clubinho<\/b>\n {3}mensal: R\$\s?5,00/);
   });
 });
+
+describe('grupos bloqueados', () => {
+  const chat = { id: -100900, type: 'supergroup', title: 'Spam' };
+  const user = { id: 9, is_bot: false, first_name: 'Ana' };
+  const key = (botId) => `fnbr:runtime:v1:${botId}:blocked`;
+  const methods = () => harness.takeCalls().map((call) => call.method);
+  const create = (id, answered = []) => harness.createBot(id, (bot) => { bot.on('message', () => { answered.push(id); }); return []; });
+
+  it('o bot sai sem responder, uma vez só, e continua atendendo os outros grupos', async () => {
+    const answered = [];
+    const { bot } = create('bloqueio', answered);
+    harness.store.set(key('bloqueio'), JSON.stringify([chat.id]));
+    await bot.handleUpdate(harness.message(chat, user, { text: 'oi' }));
+    await bot.handleUpdate(harness.message(chat, user, { text: 'oi de novo' }));
+    assert.deepEqual([methods(), answered], [['getChatMember', 'leaveChat'], []]);
+    await bot.handleUpdate(harness.message({ ...chat, id: -100901 }, user, { text: 'oi' }));
+    assert.deepEqual([methods(), answered], [[], ['bloqueio']]);
+  });
+
+  it('sai também quando alguém adiciona o bot, e sem a API ninguém é bloqueado', async () => {
+    const answered = [];
+    const { bot } = create('bloqueio2', answered);
+    harness.store.set(key('bloqueio2'), JSON.stringify([chat.id]));
+    const member = (status) => ({ status, user: { id: 1, is_bot: true, first_name: 'Bot' } });
+    await bot.handleUpdate({ update_id: 990001, my_chat_member: { chat, from: user, date: 1, old_chat_member: member('left'), new_chat_member: member('member') } });
+    assert.deepEqual(methods(), ['getChatMember', 'leaveChat']);
+    harness.store.clear();
+    await bot.handleUpdate(harness.message(chat, user, { text: 'oi' }));
+    assert.deepEqual([methods(), answered], [[], ['bloqueio2']]);
+  });
+
+  it('tira todos os bots e separa quem saiu, quem não estava e quem falhou', async () => {
+    const { runningBots } = require('../dist/core/running.js');
+    const { leaveEverywhere } = require('../dist/core/telegram/blockedChats.js');
+    create('b1');
+    const run = () => leaveEverywhere([runningBots.get('b1')], chat.id);
+    assert.deepEqual(await run(), [{ botId: 'b1', status: 'left', error: null }]);
+    harness.telegram.failures.push({ method: 'getChatMember', code: 400, description: 'Bad Request: chat not found' });
+    assert.equal((await run())[0].status, 'absent');
+    harness.telegram.failures.push({ method: 'leaveChat', code: 400, description: 'Bad Request: algo' });
+    assert.deepEqual(await run(), [{ botId: 'b1', status: 'failed', error: 'Bad Request: algo' }]);
+  });
+});

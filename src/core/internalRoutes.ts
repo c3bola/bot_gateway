@@ -13,6 +13,7 @@ import { Giveaway, MercadoPagoNotifyPayload, MercadoPagoUnmatchedPayload, Ticket
 import { BotRegistry } from './BotRegistry';
 import { requireGatewaySecret } from './internalAuth';
 import { BotRuntimeStatus, RunningBot } from './running';
+import { leaveEverywhere } from './telegram/blockedChats';
 import { notifyFromPanel } from './telegram/clubNotice';
 import { syncAllClub, syncClubGroup, syncClubMember } from './telegram/clubTitle';
 import { editLog, LogEdit, testLog } from './telegram/logs';
@@ -65,6 +66,9 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       const bot = bots.get(request.params.botId);
       return bot ? reconcilePresence(bot.telegraf.telegram, bot.runtime, request.body?.chatId) : unavailable(reply, request.params.botId);
     });
+
+    // Grupo ou canal bloqueado no painel: nenhum bot fica nele.
+    routes.post<{ Body: { chatId: number } }>('/internal/chats/leave', async ({ body }) => ({ results: await leaveEverywhere(bots.all(), body.chatId) }));
 
     // Missões do FortCards que pedem para participar de um canal ou grupo.
     routes.post<{ Params: { botId: string }; Body: { userId: number; chats: string[] } }>('/internal/bots/:botId/memberships', async (request, reply) => {
