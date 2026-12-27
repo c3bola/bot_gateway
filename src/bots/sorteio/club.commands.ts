@@ -3,7 +3,7 @@ import { CashConfig, CashMonth, CashReport, ClubPlan, ClubRights } from '../../c
 import { clubConfirmation, daysLeft } from '../../core/telegram/clubNotice';
 import { MAX_TITLE, syncClubMember, titleSummary } from '../../core/telegram/clubTitle';
 import { CommandHandler } from '../../core/telegram/commands';
-import { commonValues, sendResponse } from '../../core/telegram/customCommands';
+import { commonValues, respond, sendResponse } from '../../core/telegram/customCommands';
 import { esc, formatDate, formatMoney, mentionUser, saoPauloNow, splitText } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { keyboard, mediaOf, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, toUser } from '../../core/telegram/message';
@@ -24,22 +24,24 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       const subscriber = (await runtime.subscribers()).find((item) => item.telegramId === ctx.from!.id && item.status !== 'Inativo');
       const rights = await runtime.clubRights(ctx.from!.id);
       if (!subscriber && rights) {
-        return replyHtml(ctx, `🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar dos sorteios exclusivos.\n${quotaLines(rights)}`);
+        return respond(ctx, runtime, 'assinatura/admin', { quotas: quotaLines(rights) });
       }
-      if (!subscriber) return replyHtml(ctx, '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.');
-      await replyHtml(ctx, `📋 <b>Sua Assinatura</b>\n\n${subscriber.isSuspended ? '⏸️ <b>Status:</b> Benefícios suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.' : '✅ <b>Status:</b> Ativa'}\n${rights ? `📦 <b>Plano:</b> ${esc(rights.planName)}\n` : ''}📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n⏰ <b>Dias restantes:</b> ${daysLeft(subscriber.expiresAt)}\n💰 <b>Valor mensal:</b> ${formatMoney(subscriber.monthlyAmount)}${subscriber.customTag ? `\n🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : ''}`
-        + quotaLines(rights));
+      if (!subscriber) return respond(ctx, runtime, 'assinatura/none');
+      await respond(ctx, runtime, 'assinatura', {
+        status: subscriber.isSuspended ? '⏸️ <b>Status:</b> Benefícios suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.' : '✅ <b>Status:</b> Ativa',
+        plan: rights ? esc(rights.planName) : 'Clubinho', expires: formatDate(subscriber.expiresAt), days: daysLeft(subscriber.expiresAt), monthly: formatMoney(subscriber.monthlyAmount),
+        title: subscriber.customTag ? `🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : '', quotas: quotaLines(rights),
+      });
     },
 
     pix: async (ctx) => {
-      if (ctx.chat!.type !== 'private') return replyHtml(ctx, '💰 Use /pix no privado para receber as informações de pagamento!', keyboard([[{ text: '💬 Abrir privado', url: `https://t.me/${ctx.me}` }]]));
+      if (ctx.chat!.type !== 'private') return respond(ctx, runtime, 'pix/group', {}, keyboard([[{ text: '💬 Abrir privado', url: `https://t.me/${ctx.me}` }]]));
       const [config, plans] = await Promise.all([runtime.cashConfig(), runtime.clubPlans()]);
       if (!config.pixKey) return replyHtml(ctx, '⚠️ A chave PIX ainda não foi cadastrada. Fale com um administrador.');
       const months = [3, 6, 12].map((count) => `• ${count} meses = ${formatMoney(count * config.baseValue)}`).join('\n');
-      await replyHtml(ctx, `💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> ${formatMoney(config.baseValue)}/mês\n${planLines(plans)}✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n`
-        + `📅 <b>Pagamento antecipado:</b>\nVocê pode pagar quantos meses quiser:\n${months}\n\n🔑 <b>Chave PIX:</b>\n<code>${esc(config.pixKey)}</code>\n<i>(Toque para copiar)</i>${config.pixHolder ? `\n👤 <b>Titular:</b> ${esc(config.pixHolder)}` : ''}\n\n`
-        + '🤖 <b>Ativação automática via Mercado Pago:</b>\nCadastre seus dados em /cadastro antes de pagar para receber as opções de plano automaticamente aqui no privado!\n\n'
-        + '📝 <b>Ou envio manual do comprovante:</b>\n1️⃣ Tire um print do comprovante\n2️⃣ Envie para um administrador\n3️⃣ Aguarde a confirmação da sua assinatura\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento',
+      await respond(ctx, runtime, 'pix', {
+        base_value: formatMoney(config.baseValue), plans: planLines(plans), months, pix_key: esc(config.pixKey), holder: config.pixHolder ? `👤 <b>Titular:</b> ${esc(config.pixHolder)}` : '',
+      },
         keyboard([[{ text: '📝 Cadastro PIX automático', callback_data: 'mp_reg_start' }]]));
     },
 
@@ -94,26 +96,27 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       if (!await requirePrivate(ctx)) return;
       const user = toUser(ctx.from!);
       if (!context.isSubscriber) return replyHtml(ctx, '❌ <b>Apenas assinantes ativos podem escolher o título.</b>\n\nUse /assinatura para ver a sua situação ou /pix para assinar.');
-      if (!args) return replyHtml(ctx, '🏷️ <b>Escolha o seu título</b>\n\n<code>/settag SuaTag</code>\n\n<b>Exemplo:</b> <code>/settag Pro Player</code>');
+      if (!args) return respond(ctx, runtime, 'settag/usage');
       if (args.length > MAX_TITLE) return replyHtml(ctx, `❌ <b>Tag muito longa!</b>\n\nA sua tem ${args.length} caracteres; o máximo é ${MAX_TITLE}.`);
       await runtime.saveClubTag(user.id, args);
       const result = await syncClubMember(user.id);
       await sendLog(ctx.telegram, runtime, 'basic', `🏷️ <b>Nova Tag Definida</b>\n\n👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n🏷️ <b>Tag:</b> <code>${esc(args)}</code>\n\n${titleSummary(result)}`);
-      await replyHtml(ctx, `✅ <b>Tag definida!</b>\n\n🏷️ <b>Sua tag:</b> ${esc(args)}\n\n${titleSummary(result)}`);
+      await respond(ctx, runtime, 'settag', { title: esc(args), result: titleSummary(result) });
     },
   };
 }
 
-const quotaLines = (rights: ClubRights | null): string =>
-  (rights?.group.limit ? `\n📣 <b>Divulgações nos grupos:</b> ${rights.group.available} de ${rights.group.limit}` : '')
-  + (rights?.channel.limit ? `\n📰 <b>No canal de notícias:</b> ${rights.channel.available} de ${rights.channel.limit}` : '');
+const quotaLines = (rights: ClubRights | null): string => [
+  rights?.group.limit ? `📣 <b>Divulgações nos grupos:</b> ${rights.group.available} de ${rights.group.limit}` : '',
+  rights?.channel.limit ? `📰 <b>No canal de notícias:</b> ${rights.channel.available} de ${rights.channel.limit}` : '',
+].filter(Boolean).join('\n');
 
 /** Planos com preço definido, quando há mais de um para escolher. */
 function planLines(plans: ClubPlan[]): string {
   const priced = plans.filter((plan) => plan.monthlyPrice !== null);
   if (priced.length < 2) return '';
   const extras = (plan: ClubPlan) => [plan.groupQuota && `${plan.groupQuota} divulgações nos grupos`, plan.channelQuota && `${plan.channelQuota} no canal de notícias`].filter(Boolean).join(' e ');
-  return `\n📦 <b>Planos</b>\n${priced.map((plan) => `• ${esc(plan.name)}: ${formatMoney(plan.monthlyPrice!)}/mês${extras(plan) ? ` (${extras(plan)})` : ''}`).join('\n')}\n\n`;
+  return `📦 <b>Planos</b>\n${priced.map((plan) => `• ${esc(plan.name)}: ${formatMoney(plan.monthlyPrice!)}/mês${extras(plan) ? ` (${extras(plan)})` : ''}`).join('\n')}`;
 }
 
 /** Só a equipe recebe da API a parte da comunidade e o total: para os demais esses valores nem chegam ao texto. */

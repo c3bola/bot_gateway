@@ -3,6 +3,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { ClubPlan } from '../../core/api/types';
 import { once } from '../../core/cache';
 import { CommandHandler } from '../../core/telegram/commands';
+import { respond } from '../../core/telegram/customCommands';
 import { esc, formatMoney, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, IncomingMessage, keyboard, mediaOf, messageOf, repliedMessage, replyHtml, requirePrivate, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
@@ -26,17 +27,12 @@ export function planTable(plans: ClubPlan[], baseValue: number): string {
 /** `/start` no privado: o que é o bot, os planos e os dois jeitos de ativar a assinatura. */
 export async function sendWelcome(ctx: Context, runtime: BotRuntime): Promise<void> {
   const [config, plans, profile] = await Promise.all([runtime.cashConfig(), runtime.clubPlans(), runtime.mercadoPagoProfile(ctx.from!.id)]);
-  await replyHtml(ctx, `👋 Olá, <b>${esc(ctx.from!.first_name)}</b>!\n\n`
-    + 'Eu sou o bot de <b>sorteios</b> e do <b>Clubinho</b> da comunidade Fortnite Brasil.\n\n'
-    + '🎁 <b>Sorteios:</b> quando houver um nos grupos, toque em "Participar do sorteio" e aguarde o resultado.\n\n'
-    + '⭐ <b>Clubinho:</b> a assinatura que mantém a comunidade e dá benefícios a quem apoia.\n\n'
-    + `📦 <b>Planos</b>\n${planTable(plans, config.baseValue)}\n\n`
-    + '📅 Dá para pagar <b>3, 6 ou 12 meses</b> de uma vez (trimestral, semestral ou anual): é só enviar o valor total no PIX. Use /pix para ver a chave.\n\n'
-    + (profile
-      ? '✅ <b>Liberação automática ativa:</b> quando o seu PIX chegar, eu reconheço o pagamento e libero aqui mesmo.\n\n'
-      : '🤖 <b>Liberação automática:</b> use /cadastro e informe nome, CPF e e-mail uma única vez. Quando o seu PIX chegar, eu reconheço o pagamento e libero na hora.\n\n')
-    + '📝 <b>Prefere não cadastrar?</b> Depois de pagar, envie o comprovante com /comprovante e aguarde um administrador liberar.\n\n'
-    + 'ℹ️ /help mostra todos os comandos.', profile ? undefined : registerButton());
+  await respond(ctx, runtime, 'help/start', {
+    first_name: esc(ctx.from!.first_name), plans: planTable(plans, config.baseValue),
+    automatic: profile
+      ? '✅ <b>Liberação automática ativa:</b> quando o seu PIX chegar, eu reconheço o pagamento e libero aqui mesmo.'
+      : '🤖 <b>Liberação automática:</b> use /cadastro e informe nome, CPF e e-mail uma única vez. Quando o seu PIX chegar, eu reconheço o pagamento e libero na hora.',
+  }, profile ? undefined : registerButton());
 }
 
 const pendingKey = (runtime: BotRuntime, userId: number) => `receipt-wait:${runtime.botId}:${userId}`;
@@ -75,8 +71,7 @@ async function submitReceipt(ctx: Context, runtime: BotRuntime, receipt: Incomin
     + `<b>🤖 Cadastro automático:</b> ${profile ? 'sim (o PIX pode ter vindo de outra conta)' : 'não'}\n\n`
     + 'Para liberar: encaminhe o comprovante acima para mim no privado e responda a ele com <code>/sub</code> ou <code>/sub meses#valor</code>.',
     undefined, { actorId: user.id, summary: `Comprovante enviado por ${user.firstName}` });
-  await replyHtml(ctx, '✅ <b>Comprovante enviado!</b>\n\nUm administrador vai conferir e liberar a sua assinatura. Você recebe o aviso aqui.'
-    + (profile ? '' : `\n\n${NUDGE}`), profile ? undefined : registerButton());
+  await respond(ctx, runtime, 'comprovante/sent', { tip: profile ? '' : NUDGE }, profile ? undefined : registerButton());
 }
 
 export function receiptCommands(runtime: BotRuntime): Record<string, CommandHandler> {
@@ -86,7 +81,7 @@ export function receiptCommands(runtime: BotRuntime): Record<string, CommandHand
       const replied = repliedMessage(message);
       if (replied && mediaOf(replied)) return submitReceipt(ctx, runtime, replied);
       waiting.set(pendingKey(runtime, ctx.from!.id), Date.now() + RECEIPT_WAIT_SECONDS * 1000);
-      await replyHtml(ctx, '🧾 <b>Envio do comprovante</b>\n\nEnvie agora a <b>foto</b> ou o <b>PDF</b> do comprovante do PIX. Eu passo para um administrador liberar a sua assinatura.');
+      await respond(ctx, runtime, 'comprovante');
     },
   };
 }

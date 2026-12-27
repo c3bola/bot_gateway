@@ -2,6 +2,7 @@ import { Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { CLUB_TITLE, MAX_TITLE, syncClubMember, titleSummary, titleHolders } from '../../core/telegram/clubTitle';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
+import { respond } from '../../core/telegram/customCommands';
 import { CommandCategory, commandMenu, helpText } from '../../core/telegram/help';
 import { esc, formatDate, fullName, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
@@ -20,20 +21,22 @@ export function registerCommandMenu(bot: Telegraf, runtime: BotRuntime): void {
 export function groupCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
     help: async (ctx, { context, invoked }) => {
-      if (invoked === 'start') return replyHtml(ctx, 'Bem-vindo ao bot! Use /help para ver os comandos disponíveis.');
+      if (invoked === 'start') return respond(ctx, runtime, 'help/start', {}, undefined, context);
       if (invoked === 'commands') {
         const { html, markup } = await commandMenu(runtime, context.role, groupIdOf(ctx));
         return replyHtml(ctx, html, markup);
       }
       const chatId = groupIdOf(ctx);
       const canVote = chatId && context.isSubscriber && !context.role && (await runtime.community(chatId))?.config.banVote.status;
-      await replyHtml(ctx, await helpText(runtime, context.role, chatId)
-        + (canVote ? '\n\n🗳️ <b>VOTAÇÃO DO CLUBINHO</b>\nResponda a uma mensagem com /ban para pedir que o Clubinho vote o banimento da pessoa.' : ''));
+      await respond(ctx, runtime, 'help', {
+        commands: await helpText(runtime, context.role, chatId),
+        vote: canVote ? '🗳️ <b>VOTAÇÃO DO CLUBINHO</b>\nResponda a uma mensagem com /ban para pedir que o Clubinho vote o banimento da pessoa.' : '',
+      }, undefined, context);
     },
 
-    myid: async (ctx) => {
+    myid: async (ctx, { context }) => {
       const user = toUser(ctx.from!);
-      await replyHtml(ctx, `👤 <b>Suas Informações</b>\n\n<b>Nome:</b> ${esc(fullName(user))}\n<b>Username:</b> ${user.username ? `@${user.username}` : 'não possui'}\n<b>ID:</b> <code>${user.id}</code>`);
+      await respond(ctx, runtime, 'myid', { full_name: esc(fullName(user)), handle: user.username ? `@${user.username}` : 'não possui' }, undefined, context);
     },
 
     listtopics: async (ctx, { message }) => {
@@ -56,13 +59,13 @@ export function groupCommands(runtime: BotRuntime): Record<string, CommandHandle
       if (!context.isSubscriber) return replyHtml(ctx, '❌ <b>Você não está no Clubinho</b>\n\nA escolha do título é um benefício da assinatura.');
       if (!args) {
         const [member, rights] = await Promise.all([titleHolders().then((list) => list.find((item) => item.telegramId === userId)), runtime.clubRights(userId)]);
-        return replyHtml(ctx, `⭐ <b>Informações do Clubinho</b>\n\n<b>🏷️ Cargo atual:</b> ${esc(member?.customTag ?? CLUB_TITLE)}${rights?.expiresAt ? `\n<b>📅 Válido até:</b> ${formatDate(rights.expiresAt)}` : ''}\n\n<b>💡 Para alterar:</b>\n<code>/tag novo_cargo</code>\n\n<b>⚠️ Limite:</b> ${MAX_TITLE} caracteres`);
+        return respond(ctx, runtime, 'tag', { title: esc(member?.customTag ?? CLUB_TITLE), expires: rights?.expiresAt ? `<b>📅 Válido até:</b> ${formatDate(rights.expiresAt)}` : '', limit: MAX_TITLE });
       }
       if (args.length > MAX_TITLE) return replyHtml(ctx, `❌ <b>Cargo muito longo!</b>\n\nO Telegram permite no máximo <b>${MAX_TITLE} caracteres</b>; o seu tem ${args.length}.`);
       await runtime.saveClubTag(userId, args);
       const result = await syncClubMember(userId);
       await sendLog(ctx.telegram, runtime, 'clubinho', `#CLUBINHO 🏷️ <b>Cargo Atualizado</b>\n\n<b>👤 Usuário:</b> ${mentionUser(toUser(ctx.from!))}\n<b>🆔 ID:</b> <code>${userId}</code>\n<b>🏷️ Cargo novo:</b> ${esc(args)}\n\n${titleSummary(result)}`);
-      await replyHtml(ctx, `✅ <b>Cargo Atualizado!</b>\n\n<b>🏷️ Novo Cargo:</b> ${esc(args)}\n\n${titleSummary(result)}`);
+      await respond(ctx, runtime, 'tag/done', { title: esc(args), result: titleSummary(result) });
     },
   };
 }

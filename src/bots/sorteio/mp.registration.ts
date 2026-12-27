@@ -1,4 +1,5 @@
 import { Context, Telegraf } from 'telegraf';
+import { respond } from '../../core/telegram/customCommands';
 import { BotRuntime } from '../../core/api/runtime';
 import { redisClient } from '../../core/redis';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
@@ -102,12 +103,7 @@ export function mercadoPagoCommands(runtime: BotRuntime): Record<string, Command
       const existing = await runtime.mercadoPagoProfile(ctx.from!.id);
       if (existing) {
         await clearDraft(runtime.botId, ctx.from!.id);
-        await replyHtml(ctx,
-          `✅ <b>Seu cadastro PIX automático está ativo</b>\n\n`
-          + `👤 <b>Nome:</b> ${esc(existing.fullName)}\n`
-          + `🪪 <b>CPF:</b> <code>${esc(existing.cpfMasked)}</code>\n`
-          + `📧 <b>E-mail:</b> ${existing.email ? esc(existing.email) : '<i>Não informado</i>'}\n\n`
-          + 'Quando você fizer um PIX para a chave do Clubinho, identificaremos o pagamento automaticamente e enviaremos as opções de plano aqui no privado.',
+        await respond(ctx, runtime, 'cadastro', { full_name: esc(existing.fullName), cpf: esc(existing.cpfMasked), email: existing.email ? esc(existing.email) : '<i>Não informado</i>' },
           keyboard([
             [button('✏️ Atualizar dados', 'mp_reg_restart')],
             [button('🗑️ Remover cadastro', 'mp_reg_delete')],

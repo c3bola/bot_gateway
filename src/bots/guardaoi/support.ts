@@ -1,4 +1,5 @@
 import { Context, Telegraf, Telegram } from 'telegraf';
+import { commonValues, respond } from '../../core/telegram/customCommands';
 import { BotRuntime } from '../../core/api/runtime';
 import { Channel, TelegramUser, Ticket } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
@@ -109,8 +110,8 @@ export function supportCommands(runtime: BotRuntime): Record<string, CommandHand
     atendimento: async (ctx) => {
       if (!await requirePrivate(ctx)) return;
       const open = await runtime.findTicket({ userId: ctx.from!.id });
-      if (open) return replyHtml(ctx, `⚠️ Você já possui um ticket em aberto.\n\n📋 Tipo: ${label(open)}\n🆔 Ticket: ${tag(open)}\n\nAguarde o atendimento dos administradores.`);
-      await replyHtml(ctx, '🎫 <b>Sistema de Atendimento</b>\n\nSelecione uma das opções abaixo para abrir um ticket:', menu());
+      if (open) return respond(ctx, runtime, 'atendimento/open', { type: label(open), ticket: tag(open) });
+      await respond(ctx, runtime, 'atendimento', {}, menu());
     },
     link: async (ctx, { args, message }) => {
       const ticket = await findTicket(runtime, args, repliedMessage(message));
@@ -134,7 +135,8 @@ export function registerSupportButtons(bot: Telegraf, runtime: BotRuntime): void
     const { created, ticket } = await runtime.openTicket(user, type);
     if (!created) return ctx.answerCbQuery('⚠️ Você já possui um ticket em aberto!', { show_alert: true });
     if (!await announceTicket(ctx.telegram, runtime, ticket, user)) await warnUnreachable(ctx.telegram, runtime, ticket, user);
-    await editHtml(ctx, `✅ <b>Ticket criado com sucesso!</b>\n\n🆔 Ticket: ${tag(ticket)}\n📋 Tipo: ${label(ticket)}\n\n💬 Descreva sua solicitação aqui: suas mensagens serão enviadas à equipe.\n\nℹ️ Você será notificado quando o atendimento começar.`);
+    const reply = await runtime.response('atendimento', { variant: 'created', values: { ...commonValues(ctx), type: label(ticket), ticket: tag(ticket) } });
+    await editHtml(ctx, reply.text || '✅', { inline_keyboard: reply.buttons });
   });
 
   registerAction(bot, runtime, /^(create_link|close_ticket)_([a-f0-9]{8})$/i, 'admin', async (ctx, [, action, id]) => {
