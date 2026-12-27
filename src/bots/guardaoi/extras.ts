@@ -44,7 +44,7 @@ export function extraCommands(runtime: BotRuntime): Record<string, CommandHandle
       const extras = await runtime.extras();
       if (!extras.length) return replyHtml(ctx, '📭 Nenhum extra cadastrado.');
       const lines = [`#️⃣ <b>Extras disponíveis</b> (${extras.length})`, '', ...extras.map((item, index) => `${index + 1}. #${esc(item.keyword)}`)];
-      for (const part of splitText(lines)) await ctx.telegram.sendMessage(ctx.chat!.id, part, sendExtra({ threadId: threadOf(message) }));
+      for (const part of splitText(lines)) await ctx.telegram.sendMessage(ctx.chat!.id, part, sendExtra({ replyTo: message.message_id, threadId: threadOf(message) }));
     },
 
     extra: async (ctx, { args, message }) => {

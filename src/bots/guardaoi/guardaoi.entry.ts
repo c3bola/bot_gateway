@@ -32,6 +32,8 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   }, {
     // O grupo de atendimento não precisa estar entre os moderados.
     allowedWhileDisabled: ['myid', 'link', 'fecharticket'],
+    // O chamado precisa chegar à equipe.
+    publicCommands: ['adm'],
     onAdminOnly: async (ctx, call) => {
       // Para a equipe, /ban pune na hora. Para um assinante, só abre uma votação, e apenas onde ela foi ligada.
       const chatId = groupIdOf(ctx);

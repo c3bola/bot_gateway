@@ -22,7 +22,7 @@ function targetOf(ctx: Context, response: FortmeResponse): Target {
   const message = messageOf(ctx) ?? (ctx.callbackQuery?.message as IncomingMessage | undefined);
   return {
     chatId: ctx.chat!.id, threadId: threadOf(message), replyTo: response.replyToMessageId ?? commandMessageId(ctx),
-    receiverUserId: response.ephemeral && ctx.chat!.type !== 'private' ? ctx.from!.id : undefined,
+    receiverUserId: response.ephemeral && ctx.chat!.type !== 'private' ? ctx.from!.id : undefined, callbackQueryId: ctx.callbackQuery?.id,
   };
 }
 

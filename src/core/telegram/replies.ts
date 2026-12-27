@@ -22,7 +22,7 @@ export function replyToCommand(ctx: Context): void {
   if (!chat || !message) return;
   const original = telegram.callApi.bind(telegram) as unknown as (method: string, payload: object, options?: object) => Promise<unknown>;
   const wrapped = (method: string, payload: Record<string, unknown>, options?: object) => {
-    const isAnswer = (/^send(?!ChatAction)/.test(method) || method === 'copyMessage') && Number(payload.chat_id) === chat.id && !payload.reply_parameters;
+    const isAnswer = (/^send(?!ChatAction)/.test(method) || method === 'copyMessage') && Number(payload.chat_id) === chat.id && !('reply_parameters' in payload);
     return original(method, isAnswer ? { ...payload, reply_parameters: replyParameters(message.message_id, Object.values(payload).some(isUpload)) } : payload, options);
   };
   telegram.callApi = wrapped as unknown as typeof telegram.callApi;

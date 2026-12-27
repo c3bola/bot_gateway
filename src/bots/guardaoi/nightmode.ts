@@ -4,7 +4,7 @@ import { Community, PermissionSet } from '../../core/api/types';
 import { CommandCall, CommandHandler } from '../../core/telegram/commands';
 import { esc, formatDateTime, mentionUser, saoPauloNow } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { deleteQuietly, replyHtml, threadOf, toUser, withRetry } from '../../core/telegram/message';
+import { announceHtml, deleteQuietly, replyHtml, threadOf, toUser, withRetry } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
 import { pickGroups } from './groups';
 import { SILENCED, toChatPermissions } from './permissions';
@@ -134,7 +134,8 @@ export function nightModeCommands(runtime: BotRuntime): Record<string, CommandHa
     // O aviso configurado já respondeu a quem está no próprio grupo.
     if (groups.length === 1 && announced.has(ctx.chat!.id) && !threadOf(call.message)) return;
     if (groups.length === 1 && !failed) {
-      return replyHtml(ctx, `${icon} <b>Grupo ${done}!</b>\n\n${open ? 'As permissões configuradas foram aplicadas.\nUse /close para fechar o grupo novamente.' : 'Todas as permissões foram removidas.\nUse /open para reabrir o grupo.'}`);
+      const reply = groups[0].chatId === ctx.chat!.id ? announceHtml : replyHtml;
+      return reply(ctx, `${icon} <b>Grupo ${done}!</b>\n\n${open ? 'As permissões configuradas foram aplicadas.\nUse /close para fechar o grupo novamente.' : 'Todas as permissões foram removidas.\nUse /open para reabrir o grupo.'}`);
     }
     await replyHtml(ctx, `${icon} <b>${open ? 'Reabertura' : 'Fechamento'} em massa concluído!</b>\n\n✅ Sucesso: ${results.length - failed}\n❌ Falhas: ${failed}\n\n${results.join('\n')}`);
   };

@@ -35,6 +35,8 @@ describe('bots com a API', { skip }, () => {
   }
   const say = (bot, chat, from, text, fields = {}) => deliver(bot, harness.message(chat, from, { text, ...fields }));
   const tap = (bot, chat, from, data, fields) => deliver(bot, harness.click(chat, from, data, fields));
+  /** Quem vê: o id da pessoa numa mensagem efêmera, `undefined` numa pública. */
+  const receiverOf = ({ payload: { ephemeral_message_parameters: personal } }) => (typeof personal === 'string' ? JSON.parse(personal) : personal)?.receiver_user_id;
   const texts = (calls) => calls.map(textOf).join('\n');
   const reply = (from, fields = {}) => ({ reply_to_message: { message_id: harness.nextMessageId(), date: 1, chat: group, from, text: 'oi', ...fields } });
 
@@ -982,14 +984,39 @@ describe('bots com a API', { skip }, () => {
         assert.deepEqual(sent(await say(bots[bot], group, owner, command)), [], `${bot} ${command}`);
         const answers = sent(await say(bots[bot], group, owner, `${command}@TesteBot`));
         assert.ok(answers.length, `${bot} ${command}@`);
-        for (const { payload } of answers.filter((call) => Number(call.payload.chat_id) === group.id)) assert.equal(Number(payload.receiver_user_id), owner.id, `${bot} ${command}@`);
+        for (const { payload } of answers.filter((call) => Number(call.payload.chat_id) === group.id)) assert.equal(receiverOf({ payload }), owner.id, `${bot} ${command}@`);
       }
     });
 
     it('no privado e nos comandos de um bot só, o @ continua dispensável', async () => {
       assert.ok(sent(await say(bots.sorteio, chatOf(owner), owner, '/help')).length);
       const [own] = sent(await say(bots.sorteio, group, owner, '/pix'));
-      assert.ok(own && !own.payload.receiver_user_id, '/pix é só do Sorteio');
+      assert.ok(own, '/pix é só do Sorteio');
+    });
+
+    it('no grupo, o que só interessa a quem pediu é efêmero e o que é do grupo é público', async () => {
+      const seen = async (bot, from, text, fields) => sent(await say(bots[bot], group, from, text, fields)).filter(({ payload }) => Number(payload.chat_id) === group.id).map(receiverOf);
+      for (const { bot, from = owner, text, fields } of [
+        ...['/help@TesteBot', '/pix', '/assinatura', '/caixa', '/regulamento', '/cadastro', '/comprovante', '/settag'].map((text) => ({ bot: 'sorteio', text })),
+        ...['/help@TesteBot', '/commands', '/myid', '/livre', '/atendimento', '/divulgar', '/extralist', '/listtopics', '/mute', '/unban', '/fecharticket'].map((text) => ({ bot: 'guardaoi', text })),
+        { bot: 'guardaoi', from: ana, text: '/mute', fields: reply(bia) },
+        ...['/perfil', '/estatisticas', '/sprite', '/configsprites', '/votacao', '/x1 @alguem', '/agradecer'].map((text) => ({ bot: 'fortme', text })),
+        ...['/saldo', '/album', '/sobre', '/apoie', '/paratroca', '/card', '/trocar'].map((text) => ({ bot: 'fortcards', text })),
+      ]) {
+        const receivers = await seen(bot, from, text, fields);
+        assert.ok(receivers.length, `${bot} ${text} não respondeu`);
+        assert.deepEqual([...new Set(receivers)], [from.id], `${bot} ${text}`);
+      }
+      const target = person(77, 'Alvo');
+      for (const { bot, text, fields } of [
+        { bot: 'guardaoi', text: '/warn teste', fields: reply(target) }, { bot: 'guardaoi', text: '/mute 1h teste', fields: reply(target) },
+        { bot: 'guardaoi', text: '/unmute', fields: reply(target) }, { bot: 'guardaoi', text: '/adm' }, { bot: 'guardaoi', text: '/close' }, { bot: 'guardaoi', text: '/open' },
+        { bot: 'fortme', text: '/x1', fields: reply(target) },
+      ]) {
+        const receivers = await seen(bot, owner, text, fields);
+        assert.ok(receivers.length, `${bot} ${text} não respondeu`);
+        assert.deepEqual([...new Set(receivers)], [undefined], `${bot} ${text}`);
+      }
     });
   });
 });

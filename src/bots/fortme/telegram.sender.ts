@@ -1,7 +1,8 @@
 import { Telegram } from 'telegraf';
 import { apiAssetUrl, isApiAsset } from '../../core/api/client';
 import { replyParameters } from '../../core/telegram/replies';
-import { callTelegram, isPermanent, withRetry } from '../../core/telegram/message';
+import { sendEphemeral } from '../../core/telegram/ephemeral';
+import { callTelegram, withRetry } from '../../core/telegram/message';
 import { MediaKind, ParseMode, ReplyMarkup } from './api.types';
 
 export type Upload = string | { source: Buffer; filename: string };
@@ -19,6 +20,8 @@ export interface Target {
   replyTo?: number;
   /** Mensagem visível só para esta pessoa no grupo. */
   receiverUserId?: number;
+  /** Botão que gerou a mensagem, quando ela é visível só para quem tocou. */
+  callbackQueryId?: string;
 }
 /** `ephemeral_message_id` só existe nas mensagens visíveis para uma pessoa. */
 export interface SentMessage { message_id: number; ephemeral_message_id?: number; photo?: { file_id: string }[] }
@@ -54,21 +57,17 @@ export function contentFields({ type, text, file, parseMode, markup }: Outgoing)
   return { ...body, parse_mode: parseMode ?? 'HTML', reply_markup: markup };
 }
 
-/** Envia e, se o Telegram não aceitar a versão visível só para a pessoa, repete como mensagem comum. */
+/** Envia ao chat ou só para uma pessoa dele. */
 export async function send(telegram: Telegram, target: Target, content: Outgoing): Promise<SentMessage> {
   const isUpload = typeof content.file === 'object';
-  const post = (receiver?: number) => withRetry(() => callTelegram<SentMessage>(telegram, METHODS[content.type], {
+  const payload = {
     chat_id: target.chatId,
     message_thread_id: target.threadId,
-    receiver_user_id: receiver,
     reply_parameters: target.replyTo ? replyParameters(target.replyTo, isUpload) : undefined,
     ...contentFields(content),
-  }));
-  if (!target.receiverUserId) return post();
-  return post(target.receiverUserId).catch((error) => {
-    if (!isPermanent(error)) throw error;
-    return post();
-  });
+  };
+  const post = (fields: object) => withRetry(() => callTelegram<SentMessage>(telegram, METHODS[content.type], fields));
+  return target.receiverUserId ? sendEphemeral(payload, { userId: target.receiverUserId, callbackQueryId: target.callbackQueryId }, post) : post(payload);
 }
 
 export interface MessageRef { chatId: number; messageId: number; ephemeralId?: number; userId?: number }

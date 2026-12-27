@@ -5,7 +5,7 @@ import { Channel, TelegramUser, Ticket } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { esc, formatDateTime, fullName, mentionPerson, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, editHtml, IncomingMessage, keyboard, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
+import { announceHtml, button, editHtml, IncomingMessage, keyboard, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
 import { release } from './permissions';
 
 const TYPES: Record<string, string> = {
@@ -116,13 +116,14 @@ export function supportCommands(runtime: BotRuntime): Record<string, CommandHand
     link: async (ctx, { args, message }) => {
       const ticket = await findTicket(runtime, args, repliedMessage(message));
       if (!ticket?.serviceChatId || !ticket.user.telegramId) return replyHtml(ctx, '❌ Responda a uma mensagem do ticket ou informe o ID: <code>/link #A1B2C3D4</code>');
-      await replyHtml(ctx, `${await inviteUser(ctx, runtime, ticket)}\n\n🆔 Ticket: ${tag(ticket)}`);
+      // A equipe toda precisa saber que o ticket já foi atendido ou encerrado.
+      await announceHtml(ctx, `${await inviteUser(ctx, runtime, ticket)}\n\n🆔 Ticket: ${tag(ticket)}`);
     },
     fecharticket: async (ctx, { args, message }) => {
       const ticket = await findTicket(runtime, args, repliedMessage(message));
       if (!ticket) return replyHtml(ctx, '❌ Nenhum ticket aberto encontrado. Use: <code>/fecharticket #A1B2C3D4</code>');
       await close(ctx, runtime, ticket);
-      await replyHtml(ctx, `✅ Ticket ${tag(ticket)} fechado com sucesso!`);
+      await announceHtml(ctx, `✅ Ticket ${tag(ticket)} fechado com sucesso!`);
     },
   };
 }

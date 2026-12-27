@@ -2,6 +2,7 @@ import { Context } from 'telegraf';
 import { ApiError, apiRequest } from '../../core/api/client';
 import { BotRuntime } from '../../core/api/runtime';
 import { describeError } from '../../core/telegram/commands';
+import { replyOnlyToSender } from '../../core/telegram/ephemeral';
 import { esc } from '../../core/telegram/html';
 import { messageOf, ParsedCommand, replyHtml } from '../../core/telegram/message';
 import { FortmeApiResponse, FortmeRequestContext } from './api.types';
@@ -18,9 +19,13 @@ export async function handleCommand(ctx: Context, runtime: BotRuntime, command: 
     const result = await apiRequest<FortmeApiResponse>('POST', `${api}/commands/${encodeURIComponent(command.name)}`, payload, payload.correlationId);
     if (result.status === 'processing') await sendPending(ctx, payload, result);
     else if (result.response) await sendResponse(ctx, result.response);
-    else if (result.error) await replyHtml(ctx, `❌ ${esc(result.error)}`);
+    else if (result.error) {
+      replyOnlyToSender(ctx);
+      await replyHtml(ctx, `❌ ${esc(result.error)}`);
+    }
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return false;
+    replyOnlyToSender(ctx);
     await replyHtml(ctx, describeError(error)).catch(() => undefined);
     if (!(error instanceof ApiError && error.isUserFacing)) throw error;
   }

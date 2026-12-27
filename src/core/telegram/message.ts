@@ -76,6 +76,13 @@ export function replyHtml(ctx: Context, html: string, markup?: InlineKeyboardMar
   return ctx.telegram.sendMessage(ctx.chat!.id, html, sendExtra({ replyTo: message?.message_id, threadId: threadOf(message), markup }));
 }
 
+/**
+ * Resultado de um comando que interessa a todos no grupo. Sem apontar para o comando aqui, `replyOnlyToSender` não o esconde;
+ * `replyToCommand` cuida de prendê-lo à mensagem.
+ */
+export const announceHtml = (ctx: Context, html: string): Promise<Message.TextMessage> =>
+  ctx.telegram.sendMessage(ctx.chat!.id, html, sendExtra({ threadId: threadOf(messageOf(ctx)) }));
+
 /** Verdadeiro se for conversa privada; caso contrário, explica onde usar. */
 export async function requirePrivate(ctx: Context): Promise<boolean> {
   if (ctx.chat?.type === 'private') return true;

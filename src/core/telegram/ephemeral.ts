@@ -1,27 +1,65 @@
-import { Context } from 'telegraf';
+import { Context, TelegramError } from 'telegraf';
 import { callTelegram, isPermanent } from './message';
+import { isUpload } from './replies';
 
-/** Envios que aceitam `receiver_user_id`: a mensagem aparece só para essa pessoa no grupo. */
+/** Envios que aceitam `ephemeral_message_parameters`: a mensagem aparece só para uma pessoa no grupo. */
 const SENDS = new Set(['sendMessage', 'sendPhoto', 'sendVideo', 'sendAnimation', 'sendDocument', 'sendAudio', 'sendVoice', 'sendSticker']);
 
+/** `callbackQueryId`: o toque que gerou a resposta. Com ele, o bot não precisa ser administrador do grupo, por 15 segundos. */
+export interface Receiver { userId: number; callbackQueryId?: string }
+
+const refusedIn = new Set<number>();
+
 /**
- * Daqui até o fim deste update, tudo que o bot enviar ao grupo atual fica visível só para quem o chamou.
- * O Telegraf cria um `ctx.telegram` por update, então os outros chamados não são afetados.
- * Se o Telegram recusar essa forma, a mensagem sai normal: melhor todos verem do que ninguém.
+ * Envia só para uma pessoa. Fora de um botão, o Telegram exige que o bot seja administrador do grupo.
+ * Se ele recusar, a mensagem sai normal: melhor todos verem do que ninguém.
  */
-export function replyOnlyToSender(ctx: Context): void {
-  const { chat, from, telegram } = ctx;
-  if (!from || !chat || chat.type === 'private') return;
-  const original = telegram.callApi.bind(telegram) as unknown as (method: string, payload: object, options?: object) => Promise<unknown>;
-  const wrapped = async (method: string, payload: { chat_id?: number | string }, options?: object) => {
-    if (!SENDS.has(method) || Number(payload.chat_id) !== chat.id) return original(method, payload, options);
+export async function sendEphemeral<T>(payload: Record<string, unknown>, receiver: Receiver, post: (payload: Record<string, unknown>) => Promise<T>): Promise<T> {
+  const parameters = { receiver_user_id: receiver.userId, callback_query_id: receiver.callbackQueryId };
+  // Num envio com arquivo o Telegraf descarta objetos: vai como texto, igual ao `reply_parameters`.
+  const personal = { ...payload, ephemeral_message_parameters: Object.values(payload).some(isUpload) ? JSON.stringify(parameters) : parameters };
+  let refusal: unknown;
+  try {
+    return await post(personal);
+  } catch (error) {
+    if (!isPermanent(error)) throw error;
+    refusal = error;
+  }
+  // Uma mensagem efêmera não sai se o comando respondido foi apagado: tenta sem apontar para ele antes de falar com todos.
+  if (payload.reply_parameters && /repl(y|ied)/i.test((refusal as TelegramError).description)) {
     try {
-      return await original(method, { ...payload, receiver_user_id: from.id }, options);
+      return await post({ ...personal, reply_parameters: undefined });
     } catch (error) {
       if (!isPermanent(error)) throw error;
-      return original(method, payload, options);
+      refusal = error;
     }
-  };
+  }
+  const chatId = Number(payload.chat_id);
+  if (!refusedIn.has(chatId)) {
+    refusedIn.add(chatId);
+    console.warn(`[Efêmeras] O chat ${chatId} recusou a resposta visível só para quem pediu; ela saiu para todos. O bot é administrador do grupo?`, (refusal as TelegramError).description);
+  }
+  return post(payload);
+}
+
+function repliesTo(messageId: number, { reply_parameters: reply }: { reply_parameters?: unknown }): boolean {
+  const target = typeof reply === 'string' ? JSON.parse(reply) as unknown : reply;
+  return (target as { message_id?: number } | undefined)?.message_id === messageId;
+}
+
+/**
+ * Daqui até o fim deste update, toda resposta ao comando no grupo fica visível só para quem o enviou. O que não aponta para o comando
+ * (avisos ao grupo, logs) continua público: veja `announceHtml`. O Telegraf cria um `ctx.telegram` por update, então os outros
+ * chamados não são afetados.
+ */
+export function replyOnlyToSender(ctx: Context): void {
+  const { chat, from, message, telegram } = ctx;
+  if (!from || !message || !chat || chat.type === 'private' || ctx.state.repliesOnlyToSender) return;
+  ctx.state.repliesOnlyToSender = true;
+  const original = telegram.callApi.bind(telegram) as unknown as (method: string, payload: object, options?: object) => Promise<unknown>;
+  const wrapped = (method: string, payload: Record<string, unknown>, options?: object) =>
+    SENDS.has(method) && Number(payload.chat_id) === chat.id && repliesTo(message.message_id, payload)
+      ? sendEphemeral(payload, { userId: from.id }, (fields) => original(method, fields, options)) : original(method, payload, options);
   telegram.callApi = wrapped as unknown as typeof telegram.callApi;
 }
 

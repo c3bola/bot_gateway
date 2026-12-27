@@ -5,7 +5,7 @@ import { CommandCall, CommandHandler, registerAction } from '../../core/telegram
 import { commonValues, sendResponse } from '../../core/telegram/customCommands';
 import { esc, formatDateTime, fullName, mention, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, deleteQuietly, editHtml, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
+import { announceHtml, button, deleteQuietly, editHtml, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
 import { requestBanVote } from './ban-votes';
 import { banNotice, DEFAULT_REASON, detailsLink, DIRECT_BAN, LogDetails, punish, releasePerson, suspectOf, warnResponse } from './moderation.actions';
@@ -53,7 +53,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
 
     // O comando fica no grupo: é a ele que o aviso responde.
     if (type === 'ban') await deleteQuietly(ctx.telegram, group.chatId, original?.message_id);
-    if (result.failed) return ctx.telegram.sendMessage(group.chatId, '❌ O Telegram recusou a punição. Verifique se tenho permissões adequadas.', sendExtra({ threadId: threadOf(call.message) }));
+    if (result.failed) return replyHtml(ctx, '❌ O Telegram recusou a punição. Verifique se tenho permissões adequadas.');
 
     const name = mention(user.id, fullName(user));
     if (type === 'warn' && result.escalation?.type !== 'ban') {
@@ -78,7 +78,8 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     await sendLog(ctx.telegram, runtime, 'liberacao',
       `${type === 'ban' ? '#UNBAN' : '#UNMUTE'} 🔓\n\n<b>👤 Usuário:</b> ${name}\n<b>🆔 ID:</b> <code>${target.user.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>👮 Por:</b> ${mentionUser(toUser(ctx.from!))}`,
       undefined, { outcome: 'reverted', chatId: group.chatId, actorId: ctx.from!.id, targetId: target.user.id });
-    await replyHtml(ctx, `✅ <b>${done}</b>\n\n👤 <b>Usuário:</b> ${name}\n📋 <b>Grupo:</b> ${esc(group.name)}\n👮 <b>Por:</b> ${mentionUser(toUser(ctx.from!))}`
+    // Quem volta a falar está no grupo e precisa saber; quem foi desbanido, não.
+    await (type === 'mute' ? announceHtml : replyHtml)(ctx, `✅ <b>${done}</b>\n\n👤 <b>Usuário:</b> ${name}\n📋 <b>Grupo:</b> ${esc(group.name)}\n👮 <b>Por:</b> ${mentionUser(toUser(ctx.from!))}`
       + (failed.length ? `\n⚠️ ${failed.length} grupo(s) não responderam. Repita o comando para tentar de novo.` : ''));
   };
 

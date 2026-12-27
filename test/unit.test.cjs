@@ -74,16 +74,22 @@ describe('mensagens', () => {
     assert.equal(parseCommand('oi /ban', 'testebot'), null);
   });
 
-  it('em comando disputado, responde só a quem pediu e volta ao normal se o Telegram recusar', async () => {
+  it('responde só a quem pediu, deixa os avisos públicos e volta ao normal se o Telegram recusar', async () => {
     const { Context, Telegram, TelegramError } = require('telegraf');
     const { replyOnlyToSender } = require('../dist/core/telegram/ephemeral.js');
-    const { editHtml } = require('../dist/core/telegram/message.js');
+    const { announceHtml, editHtml, replyHtml } = require('../dist/core/telegram/message.js');
+    const { replyToCommand } = require('../dist/core/telegram/replies.js');
+    const { send } = require('../dist/bots/fortme/telegram.sender.js');
     const run = async (update, reject, action) => {
       const sent = [];
       const telegram = new Telegram('1:x');
       telegram.callApi = async (method, payload) => {
-        sent.push([method, payload.chat_id, payload.receiver_user_id]);
-        if (reject && payload.receiver_user_id) throw new TelegramError({ error_code: 400, description: 'Bad Request' });
+        const personal = payload.ephemeral_message_parameters;
+        const receiver = (typeof personal === 'string' ? JSON.parse(personal) : personal)?.receiver_user_id ?? payload.receiver_user_id;
+        sent.push([method, payload.chat_id, receiver, ...(payload.reply_parameters ? ['responde'] : [])]);
+        if (receiver && reject && (reject !== 'reply' || payload.reply_parameters)) {
+          throw new TelegramError({ error_code: 400, description: reject === 'reply' ? 'Bad Request: message to be replied not found' : 'Bad Request: not enough rights' });
+        }
         return { message_id: 1 };
       };
       const ctx = new Context({ update_id: 1, ...update }, telegram, { id: 1, username: 'testebot' });
@@ -91,9 +97,24 @@ describe('mensagens', () => {
       return sent;
     };
     const command = { message: { message_id: 5, date: 1, from: { id: 7 }, chat: { id: -10, type: 'supergroup' }, text: '/help' } };
-    const talk = async (ctx, telegram) => { replyOnlyToSender(ctx); await telegram.sendMessage(-10, 'a'); await telegram.sendMessage(7, 'b'); };
-    assert.deepEqual(await run(command, false, talk), [['sendMessage', -10, 7], ['sendMessage', 7, undefined]]);
-    assert.deepEqual(await run(command, true, talk), [['sendMessage', -10, 7], ['sendMessage', -10, undefined], ['sendMessage', 7, undefined]]);
+    const talk = async (ctx, telegram) => {
+      replyToCommand(ctx);
+      replyOnlyToSender(ctx);
+      await replyHtml(ctx, 'a');
+      await announceHtml(ctx, 'para o grupo');
+      await telegram.sendMessage(7, 'b');
+    };
+    const [notice, other] = [['sendMessage', -10, undefined, 'responde'], ['sendMessage', 7, undefined]];
+    assert.deepEqual(await run(command, false, talk), [['sendMessage', -10, 7, 'responde'], notice, other]);
+    assert.deepEqual(await run(command, true, talk), [['sendMessage', -10, 7, 'responde'], ['sendMessage', -10, undefined, 'responde'], notice, other]);
+    assert.deepEqual(await run(command, 'reply', talk), [['sendMessage', -10, 7, 'responde'], ['sendMessage', -10, 7], notice, other], 'comando apagado: continua só para quem pediu');
+
+    // Com arquivo, o Telegraf só repassa texto: os dois parâmetros vão como JSON.
+    let upload;
+    await send({ callApi: async (_, payload) => { upload = payload; return { message_id: 0, ephemeral_message_id: 3 }; } },
+      { chatId: -10, replyTo: 5, receiverUserId: 7, callbackQueryId: '88' }, { type: 'photo', file: { source: Buffer.from('x'), filename: 'x.png' } });
+    assert.deepEqual(JSON.parse(upload.ephemeral_message_parameters), { receiver_user_id: 7, callback_query_id: '88' });
+    assert.equal(JSON.parse(upload.reply_parameters).message_id, 5);
     const press = { callback_query: { id: '1', from: { id: 7 }, data: 'x', message: { message_id: 0, ephemeral_message_id: 9, chat: { id: -10, type: 'supergroup' } } } };
     assert.deepEqual(await run(press, false, (ctx) => editHtml(ctx, 'c')), [['editEphemeralMessageText', -10, 7]]);
   });
