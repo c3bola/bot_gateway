@@ -16,6 +16,7 @@ import { BotRuntimeStatus, RunningBot } from './running';
 import { leaveEverywhere } from './telegram/blockedChats';
 import { notifyFromPanel } from './telegram/clubNotice';
 import { syncAllClub, syncClubGroup, syncClubMember } from './telegram/clubTitle';
+import { messagePerson } from './telegram/message';
 import { editLog, LogEdit, testLog } from './telegram/logs';
 import { reconcilePresence } from './telegram/presence';
 
@@ -74,6 +75,12 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.post<{ Params: { botId: string }; Body: { userId: number; chats: string[] } }>('/internal/bots/:botId/memberships', async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot ? { joined: await joinedChats(bot.telegraf.telegram, request.body.userId, request.body.chats) } : unavailable(reply, request.params.botId);
+    });
+
+    // Aviso no privado de uma pessoa. A recusa do Telegram volta na resposta, para a API saber se vale tentar de novo.
+    routes.post<{ Params: { botId: string }; Body: { userId: number; text: string; link?: { text: string; url: string } } }>('/internal/bots/:botId/message', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      return bot ? messagePerson(bot.telegraf.telegram, request.body.userId, request.body.text, request.body.link) : unavailable(reply, request.params.botId);
     });
 
     routes.post<{ Params: { botId: string } }>('/internal/bots/:botId/start', async (request, reply) => {

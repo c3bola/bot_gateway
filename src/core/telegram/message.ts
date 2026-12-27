@@ -119,3 +119,14 @@ export async function deleteQuietly(telegram: Telegram, chatId: number, messageI
 export function sendPrivate(telegram: Telegram, userId: number, html: string, markup?: InlineKeyboardMarkup): Promise<boolean> {
   return withRetry(() => telegram.sendMessage(userId, html, sendExtra({ markup }))).then(() => true, () => false);
 }
+
+/** Aviso privado com o motivo da recusa. Sem espera aqui: quem pediu decide quando repetir. */
+export async function messagePerson(telegram: Telegram, userId: number, html: string, link?: { text: string; url: string }): Promise<{ sent: boolean; permanent?: boolean; retryAfter?: number; error?: string }> {
+  try {
+    await telegram.sendMessage(userId, html, sendExtra({ markup: link && keyboard([[link]]) }));
+    return { sent: true };
+  } catch (error) {
+    if (!(error instanceof TelegramError)) return { sent: false, error: 'Falha de comunicação com o Telegram.' };
+    return { sent: false, permanent: isPermanent(error), error: error.description, ...(error.code === 429 ? { retryAfter: error.parameters?.retry_after ?? 1 } : {}) };
+  }
+}
