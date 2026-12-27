@@ -2,6 +2,7 @@ import { Telegram, TelegramError } from 'telegraf';
 import type { InlineKeyboardButton, InputFile, MessageEntity } from 'telegraf/types';
 import { MediaType } from '../api/types';
 import { esc } from './html';
+import { isUpload, replyParameters } from './replies';
 import { IncomingMessage, keyboard, SendOptions, sendExtra, withRetry } from './message';
 
 const TAGS: Partial<Record<MessageEntity['type'], string>> = {
@@ -52,6 +53,7 @@ export async function sendTemplate(telegram: Telegram, chatId: number, { html, b
     const { parse_mode, link_preview_options, ...rest } = sendExtra({ ...options, markup: buttons.length ? keyboard(buttons) : undefined });
     const format = formatted ? { parse_mode } : {};
     if (!media) return telegram.sendMessage(chatId, text, { ...rest, ...format, link_preview_options });
+    if (options.replyTo && isUpload(media.fileId)) rest.reply_parameters = replyParameters(options.replyTo, true);
     const extra = { ...rest, ...format, caption: text || undefined };
     switch (media.type) {
       case 'photo': return telegram.sendPhoto(chatId, media.fileId, extra);

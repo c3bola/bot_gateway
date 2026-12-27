@@ -51,7 +51,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     const result = await punish(ctx.telegram, runtime, {
       type, user, chatId: group.chatId, moderatorId: ctx.from!.id, source: 'manual', reason: (reason || DEFAULT_REASON).slice(0, 500), durationHours: hours }, details);
 
-    await deleteQuietly(ctx.telegram, group.chatId, call.message.message_id);
+    // O comando fica no grupo: é a ele que o aviso responde.
     if (type === 'ban') await deleteQuietly(ctx.telegram, group.chatId, original?.message_id);
     if (result.failed) return ctx.telegram.sendMessage(group.chatId, '❌ O Telegram recusou a punição. Verifique se tenho permissões adequadas.', sendExtra({ threadId: threadOf(call.message) }));
 

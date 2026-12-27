@@ -122,7 +122,7 @@ async function deliver(telegram: Telegram, delivery: Delivery, file: { source: B
   const isPrivate = delivery.chatId > 0;
   const { threadId } = await readPending(delivery.jobId);
   const sent = await send(telegram, {
-    chatId: delivery.chatId, threadId, replyTo: isPrivate ? undefined : delivery.commandMessageId ?? undefined,
+    chatId: delivery.chatId, threadId, replyTo: delivery.commandMessageId ?? undefined,
     receiverUserId: delivery.ephemeral && !isPrivate ? delivery.userId : undefined,
   }, { type: 'photo', file, text: delivery.caption ?? undefined, markup: delivery.buttons?.length ? { inline_keyboard: delivery.buttons } : undefined });
   if (delivery.discardMessage) await remove(telegram, { chatId: delivery.chatId, messageId: sent.message_id, ephemeralId: sent.ephemeral_message_id, userId: delivery.userId });
@@ -130,10 +130,10 @@ async function deliver(telegram: Telegram, delivery: Delivery, file: { source: B
 }
 
 /** A espera vira o aviso de erro. O worker não repete esta chamada, então o aviso é enviado no melhor esforço. */
-async function reportFailure(telegram: Telegram, delivery: Delivery, pending: MessageRef | null): Promise<void> {
+async function reportFailure(telegram: Telegram, delivery: Delivery, pending: MessageRef & { threadId?: number } | null): Promise<void> {
   if (delivery.discardMessage) return pending ? remove(telegram, pending) : undefined;
   const content = { text: FAILURE_TEXT, reply_markup: { inline_keyboard: [] } };
   if (pending && await edit(telegram, pending, 'MessageText', content).then(() => true, () => false)) return;
-  await send(telegram, { chatId: delivery.chatId, replyTo: delivery.commandMessageId ?? undefined, receiverUserId: delivery.ephemeral && delivery.chatId < 0 ? delivery.userId : undefined },
+  await send(telegram, { chatId: delivery.chatId, threadId: pending?.threadId, replyTo: delivery.commandMessageId ?? undefined, receiverUserId: delivery.ephemeral && delivery.chatId < 0 ? delivery.userId : undefined },
     { type: 'text', text: FAILURE_TEXT }).catch(() => undefined);
 }

@@ -235,7 +235,7 @@ export function registerConfigMenu(bot: Telegraf, runtime: BotRuntime): void {
       if (page === 'view') {
         if (!template.trim()) return ctx.answerCbQuery('Esta mensagem está vazia.', { show_alert: true });
         const { html, buttons } = renderTemplate(template, { username: mentionPerson({ telegramId: ctx.from!.id, name: ctx.from!.first_name }), start: group.config.nightMode.start, end: group.config.nightMode.end, greeting: '🌙 Boa noite' });
-        return sendTemplate(ctx.telegram, ctx.chat!.id, { html, buttons });
+        return sendTemplate(ctx.telegram, ctx.chat!.id, { html, buttons }, { replyTo: ctx.callbackQuery?.message?.message_id });
       }
       await redisClient.set(editKey(runtime.botId, ctx.from!.id), `${group.chatId}:${argument}`, { EX: EDIT_TTL });
       return show(ctx, {

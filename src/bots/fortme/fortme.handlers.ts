@@ -7,7 +7,7 @@ import { messageOf, ParsedCommand, replyHtml } from '../../core/telegram/message
 import { FortmeApiResponse, FortmeRequestContext } from './api.types';
 import { rememberPending } from './fortme.jobs';
 import { buildContext } from './telegram.context';
-import { applyToMessage, sendResponse } from './telegram.response';
+import { applyToMessage, commandMessageId, sendResponse } from './telegram.response';
 import { remove } from './telegram.sender';
 
 /** Encaminha qualquer comando à API, que conhece os gatilhos e apelidos. Devolve `false` se a API não o atende. */
@@ -16,7 +16,7 @@ export async function handleCommand(ctx: Context, runtime: BotRuntime, command: 
   if (!payload) return true;
   try {
     const result = await apiRequest<FortmeApiResponse>('POST', `${api}/commands/${encodeURIComponent(command.name)}`, payload, payload.correlationId);
-    if (result.status === 'processing') await sendPending(ctx, payload, result, payload.telegramMessageId);
+    if (result.status === 'processing') await sendPending(ctx, payload, result);
     else if (result.response) await sendResponse(ctx, result.response);
     else if (result.error) await replyHtml(ctx, `❌ ${esc(result.error)}`);
   } catch (error) {
@@ -44,7 +44,7 @@ export async function handleCallback(ctx: Context, runtime: BotRuntime, callback
 }
 
 /** Mostra a espera e informa à API qual mensagem trocar pela imagem. Se a imagem já saiu, a espera é apagada. */
-async function sendPending(ctx: Context, payload: FortmeRequestContext, result: FortmeApiResponse, commandMessageId?: number): Promise<void> {
+async function sendPending(ctx: Context, payload: FortmeRequestContext, result: FortmeApiResponse): Promise<void> {
   if (!result.jobId || !result.response) return;
   const message = messageOf(ctx) ?? (ctx.callbackQuery?.message as ReturnType<typeof messageOf>);
   const threadId = message?.is_topic_message ? message.message_thread_id : undefined;
@@ -54,7 +54,7 @@ async function sendPending(ctx: Context, payload: FortmeRequestContext, result: 
   if (!sent) return;
   await rememberPending(result.jobId, { threadId, ephemeralId: sent.ephemeral_message_id });
   const { discard } = await apiRequest<{ discard: boolean }>('POST', `/fortme/internal/jobs/${encodeURIComponent(result.jobId)}/temporary-message`, {
-    jobId: result.jobId, botId: payload.botId, chatId: payload.telegramChatId, userId: payload.telegramUserId, commandMessageId,
+    jobId: result.jobId, botId: payload.botId, chatId: payload.telegramChatId, userId: payload.telegramUserId, commandMessageId: commandMessageId(ctx),
     temporaryMessageId: sent.ephemeral_message_id ?? sent.message_id,
   }, payload.correlationId);
   if (discard) await remove(ctx.telegram, { chatId: payload.telegramChatId, messageId: sent.message_id, ephemeralId: sent.ephemeral_message_id, userId: payload.telegramUserId });

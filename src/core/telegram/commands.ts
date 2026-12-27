@@ -6,6 +6,7 @@ import { once } from '../cache';
 import { answerCustomCommand } from './customCommands';
 import { replyOnlyToSender } from './ephemeral';
 import { IncomingMessage, messageOf, parseCommand, replyHtml, threadOf, toChat, toUser } from './message';
+import { replyToCommand } from './replies';
 import { renderTemplate, sendTemplate } from './templates';
 
 export interface CommandCall {
@@ -41,6 +42,7 @@ export function registerCommands(bot: Telegraf, runtime: BotRuntime, handlers: R
       // Sem o @, um comando que outro bot do grupo também tem é tratado como mensagem comum.
       ctx.state.isForAnotherBot = access.reason === 'not_addressed';
       if (['unknown', 'not_addressed'].includes(access.reason) || (!handlers[name] && !access.isCustom)) return await next();
+      replyToCommand(ctx);
       if (access.isShared) replyOnlyToSender(ctx);
       if (context.userStatus !== 'active' || (!context.isEnabled && !options.allowedWhileDisabled?.includes(name))) return;
       const call: CommandCall = { name, invoked: command.name, args: command.args, message, context, access };

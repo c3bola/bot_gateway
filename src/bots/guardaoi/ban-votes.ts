@@ -150,7 +150,6 @@ export async function requestBanVote(ctx: Context, runtime: BotRuntime, group: C
   const opened = await publish(telegram, runtime, vote, topic);
   if (!opened) return say('❌ Não consegui publicar a votação no grupo do Clubinho. O silêncio foi desfeito e a equipe foi avisada.');
 
-  await deleteQuietly(telegram, group.chatId, message.message_id);
   await telegram.sendMessage(group.chatId,
     `🗳️ ${mentionUser(target)} está em silêncio até ${formatDateTime(opened.expiresAt)}, enquanto o Clubinho decide se a pessoa sai do grupo.`,
     sendExtra({ threadId: threadOf(message) })).catch(() => undefined);
@@ -176,7 +175,6 @@ async function settleConflict({ telegram, me }: Context, runtime: BotRuntime, gr
     });
     if (failed) refused.push(mentionUser(person));
   }
-  await deleteQuietly(telegram, group.chatId, message.message_id);
   await telegram.sendMessage(group.chatId,
     `⚖️ ${people.map(mentionUser).join(' e ')}: como os dois são do Clubinho, a denúncia vai para a equipe. Até ela ser resolvida, os dois ficam em silêncio e com os benefícios suspensos.\n\n🎫 Falem com a equipe pelo /atendimento, no privado do bot.${refused.length ? `\n\n⚠️ Não consegui silenciar: ${refused.join(', ')}.` : ''}`,
     sendExtra({ threadId: threadOf(message), markup: keyboard([[{ text: '🎫 Abrir atendimento', url: `https://t.me/${me}` }]]) })).catch(() => undefined);

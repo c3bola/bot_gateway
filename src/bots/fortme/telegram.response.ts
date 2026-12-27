@@ -1,5 +1,5 @@
 import { Context, Telegram } from 'telegraf';
-import { IncomingMessage, isNotModified, isPermanent, messageOf, sleep, threadOf } from '../../core/telegram/message';
+import { IncomingMessage, isNotModified, isPermanent, messageOf, repliedMessage, sleep, threadOf } from '../../core/telegram/message';
 import { DirectMessage, FortmeResponse } from './api.types';
 import { edit, MessageRef, Outgoing, remove, resolveFile, send, SentMessage, Target } from './telegram.sender';
 
@@ -12,10 +12,16 @@ async function toOutgoing(response: FortmeResponse | DirectMessage): Promise<Out
   };
 }
 
+/** Mensagem do comando: a própria, ou a que o menu do botão respondeu. */
+export function commandMessageId(ctx: Context): number | undefined {
+  const menu = ctx.callbackQuery?.message as IncomingMessage | undefined;
+  return messageOf(ctx)?.message_id ?? (menu && repliedMessage(menu)?.message_id);
+}
+
 function targetOf(ctx: Context, response: FortmeResponse): Target {
   const message = messageOf(ctx) ?? (ctx.callbackQuery?.message as IncomingMessage | undefined);
   return {
-    chatId: ctx.chat!.id, threadId: threadOf(message), replyTo: response.replyToMessageId,
+    chatId: ctx.chat!.id, threadId: threadOf(message), replyTo: response.replyToMessageId ?? commandMessageId(ctx),
     receiverUserId: response.ephemeral && ctx.chat!.type !== 'private' ? ctx.from!.id : undefined,
   };
 }
@@ -63,7 +69,7 @@ export async function applyToMessage(ctx: Context, response: FortmeResponse): Pr
     }
   }
   // Envia antes de apagar, para uma falha não deixar a pessoa sem o menu.
-  await send(ctx.telegram, { ...target, replyTo: target.replyTo ?? message.reply_to_message?.message_id }, content);
+  await send(ctx.telegram, target, content);
   await remove(ctx.telegram, ref);
 }
 

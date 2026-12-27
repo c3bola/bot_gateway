@@ -98,6 +98,35 @@ describe('mensagens', () => {
     assert.deepEqual(await run(press, false, (ctx) => editHtml(ctx, 'c')), [['editEphemeralMessageText', -10, 7]]);
   });
 
+  it('toda resposta de um comando aponta para ele, também com arquivo enviado e no privado', async () => {
+    const { Telegraf } = require('telegraf');
+    const { replyToCommand } = require('../dist/core/telegram/replies.js');
+    const { sendTemplate } = require('../dist/core/telegram/templates.js');
+    const { sendExtra } = require('../dist/core/telegram/message.js');
+    const { sendResponse } = require('../dist/bots/fortme/telegram.response.js');
+    const media = { type: 'photo', fileId: { source: Buffer.from('imagem') } };
+    const run = async (chat, action) => {
+      const bot = new Telegraf('1:token', { telegram: { apiRoot: process.env.TELEGRAM_API_ROOT, webhookReply: false } });
+      bot.botInfo = { id: 1, is_bot: true, first_name: 'Bot', username: 'TesteBot' };
+      bot.use(action);
+      harness.takeCalls();
+      await bot.handleUpdate(harness.message(chat, { id: 7, first_name: 'Ana' }, { message_id: 77, text: '/help' }));
+      return harness.takeCalls().map(({ payload: { reply_parameters: reply } }) => (typeof reply === 'string' ? JSON.parse(reply) : reply)?.message_id);
+    };
+    for (const chat of [{ id: -10, type: 'supergroup' }, { id: 7, type: 'private' }]) {
+      assert.deepEqual(await run(chat, async (ctx) => {
+        replyToCommand(ctx);
+        await ctx.telegram.sendMessage(chat.id, 'a');
+        await ctx.telegram.copyMessage(chat.id, -5, 1);
+        await sendTemplate(ctx.telegram, chat.id, { html: 'b', media });
+        await ctx.telegram.sendMessage(chat.id, 'aponta outra', sendExtra({ replyTo: 9 }));
+        await ctx.telegram.sendMessage(-99, 'outro chat');
+      }), [77, 77, 77, 9, undefined]);
+      assert.deepEqual(await run(chat, (ctx) => sendResponse(ctx, { type: 'text', text: 'a' })), [77]);
+      assert.deepEqual(await run(chat, (ctx) => sendTemplate(ctx.telegram, chat.id, { html: 'b', media }, { replyTo: 77 })), [77]);
+    }
+  });
+
   it('divide textos longos em quebras de linha', () => {
     const { splitText } = require('../dist/core/telegram/html.js');
     const lines = Array.from({ length: 300 }, (_, index) => `linha ${index} ${'x'.repeat(30)}`);

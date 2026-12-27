@@ -1,5 +1,6 @@
 import { Telegram } from 'telegraf';
 import { apiAssetUrl, isApiAsset } from '../../core/api/client';
+import { replyParameters } from '../../core/telegram/replies';
 import { callTelegram, isPermanent, withRetry } from '../../core/telegram/message';
 import { MediaKind, ParseMode, ReplyMarkup } from './api.types';
 
@@ -49,13 +50,11 @@ export function contentFields({ type, text, file, parseMode, markup }: Outgoing)
 /** Envia e, se o Telegram não aceitar a versão visível só para a pessoa, repete como mensagem comum. */
 export async function send(telegram: Telegram, target: Target, content: Outgoing): Promise<SentMessage> {
   const isUpload = typeof content.file === 'object';
-  const reply = target.replyTo ? { message_id: target.replyTo, allow_sending_without_reply: true } : undefined;
   const post = (receiver?: number) => withRetry(() => callTelegram<SentMessage>(telegram, METHODS[content.type], {
     chat_id: target.chatId,
     message_thread_id: target.threadId,
     receiver_user_id: receiver,
-    // Em envios com arquivo o Telegraf não serializa este campo.
-    reply_parameters: reply && isUpload ? JSON.stringify(reply) : reply,
+    reply_parameters: target.replyTo ? replyParameters(target.replyTo, isUpload) : undefined,
     ...contentFields(content),
   }));
   if (!target.receiverUserId) return post();
