@@ -38,7 +38,9 @@ export interface CommandAccess {
   responseConfig?: CommandResponseConfig;
   customConfig: Record<string, unknown>;
   isCustom: boolean;
-  /** Outro bot do grupo tem o mesmo comando: só responde com o @ e só para quem pediu. */
+  /** Escolha do painel: num grupo, só quem enviou o comando vê a resposta. */
+  isEphemeral: boolean;
+  /** Outro bot do grupo tem o mesmo comando: só responde com o @. */
   isShared?: boolean;
   /** Aviso escrito no painel para o bloqueio neste grupo. Nulo: o bot fica em silêncio. */
   blockMessage?: string | null;

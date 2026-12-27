@@ -24,8 +24,6 @@ export type CommandHandler = (ctx: Context, call: CommandCall) => Promise<unknow
 interface Options {
   /** Comandos que funcionam em grupos onde o bot ainda está desligado. */
   allowedWhileDisabled?: string[];
-  /** Comandos cuja resposta é para o grupo todo. Nos demais, só quem enviou vê as respostas; o que for do grupo sai por `announceHtml`. */
-  publicCommands?: string[];
   onAdminOnly?: (ctx: Context, call: CommandCall) => Promise<unknown>;
 }
 
@@ -45,8 +43,9 @@ export function registerCommands(bot: Telegraf, runtime: BotRuntime, handlers: R
       ctx.state.isForAnotherBot = access.reason === 'not_addressed';
       if (['unknown', 'not_addressed'].includes(access.reason) || (!handlers[name] && !access.isCustom)) return await next();
       replyToCommand(ctx);
-      // O texto de um comando criado no painel pode ser um recado da equipe ao grupo: fica público, menos quando disputa o nome com outro bot.
-      const isPublic = access.allowed && (access.isCustom ? !access.isShared : options.publicCommands?.includes(name));
+      // O painel escolhe quem vê a resposta. Recusas são sempre pessoais, e também o comando criado no painel que disputa o nome com outro bot.
+      // O que é do grupo, como uma punição, sai por `announceHtml` e continua público.
+      const isPublic = access.allowed && !access.isEphemeral && !(access.isCustom && access.isShared);
       if (!isPublic) replyOnlyToSender(ctx);
       if (context.userStatus !== 'active' || (!context.isEnabled && !options.allowedWhileDisabled?.includes(name))) return;
       const call: CommandCall = { name, invoked: command.name, args: command.args, message, context, access };

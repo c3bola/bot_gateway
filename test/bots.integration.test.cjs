@@ -1018,5 +1018,21 @@ describe('bots com a API', { skip }, () => {
         assert.deepEqual([...new Set(receivers)], [undefined], `${bot} ${text}`);
       }
     });
+
+    it('o painel troca quem vê a resposta, e as recusas continuam pessoais', async () => {
+      const choose = (bot, trigger, isEphemeral) => pool.query(`UPDATE bot_engine.tb_command c SET is_ephemeral = $3 FROM bot_engine.tb_module m
+        WHERE m.id_module = c.fk_id_module AND m.fk_id_bot = $1 AND c.command_trigger = $2`, [bot, trigger, isEphemeral]);
+      const seen = async (bot, from, text) => [...new Set(sent(await say(bots[bot], group, from, text)).filter(({ payload }) => Number(payload.chat_id) === group.id).map(receiverOf))];
+      const cases = [['sorteio', '/pix', false], ['guardaoi', '/myid', false], ['guardaoi', '/adm', true], ['fortme', '/elementais', false], ['fortcards', '/saldo', false]];
+      for (const [bot, text, isEphemeral] of cases) {
+        await choose(bot, text, isEphemeral);
+        assert.deepEqual(await seen(bot, owner, text), [isEphemeral ? owner.id : undefined], `${bot} ${text}`);
+        await choose(bot, text, !isEphemeral);
+        assert.deepEqual(await seen(bot, owner, text), [isEphemeral ? undefined : owner.id], `${bot} ${text} de volta`);
+      }
+      await choose('guardaoi', '/mute', false);
+      assert.deepEqual(await seen('guardaoi', ana, '/mute'), [ana.id], 'recusa');
+      await choose('guardaoi', '/mute', true);
+    });
   });
 });
