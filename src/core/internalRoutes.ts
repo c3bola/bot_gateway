@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'util';
 import { FastifyInstance, FastifyReply } from 'fastify';
 import { checkChats } from '../bots/fortcards/membership';
+import { deliverLojarlShopPost, LojarlPostPayload } from '../bots/lojarl/lojarl.entry';
 import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.actions';
 import { applyCurrentPermissions, setGroupStateFromPanel } from '../bots/guardaoi/nightmode';
 import { closeTicketFromPanel, replyTicketFromPanel } from '../bots/guardaoi/support';
@@ -81,6 +82,12 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.post<{ Params: { botId: string }; Body: { userId: number; text: string; link?: { text: string; url: string } } }>('/internal/bots/:botId/message', async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot ? messagePerson(bot.telegraf.telegram, request.body.userId, request.body.text, request.body.link) : unavailable(reply, request.params.botId);
+    });
+
+    // As imagens vêm no corpo, que passa do limite padrão de 1 MB.
+    routes.post<{ Params: { botId: string }; Body: LojarlPostPayload }>('/internal/bots/:botId/lojarl-post', { bodyLimit: 40 * 1024 * 1024 }, async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      return bot ? deliverLojarlShopPost(bot.telegraf.telegram, request.body) : unavailable(reply, request.params.botId);
     });
 
     routes.post<{ Params: { botId: string } }>('/internal/bots/:botId/start', async (request, reply) => {

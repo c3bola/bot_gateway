@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(method: string, path: string, body?: unknown, correlationId: string = crypto.randomUUID()): Promise<T> {
+export async function apiRequest<T>(method: string, path: string, body?: unknown, correlationId: string = crypto.randomUUID(), timeoutMs = config.FNBR_API_TIMEOUT_MS): Promise<T> {
   const headers: Record<string, string> = { 'x-correlation-id': correlationId };
   if (config.FNBR_API_TOKEN) headers.authorization = `Bearer ${config.FNBR_API_TOKEN}`;
   const isForm = body instanceof FormData;
@@ -25,7 +25,7 @@ export async function apiRequest<T>(method: string, path: string, body?: unknown
   try {
     response = await fetch(`${config.FNBR_API_BASE_URL}${path}`, {
       method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-      signal: AbortSignal.timeout(config.FNBR_API_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     payload = response.status === 204 ? undefined : await response.json().catch(() => null);
   } catch (error) {
