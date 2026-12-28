@@ -12,12 +12,13 @@ export interface LojarlPostTarget {
 }
 
 export interface LojarlPostPayload {
+  /** HTML que já cabe no limite do Telegram: a API confere pelo texto visível, e cortar aqui partiria uma tag. */
   caption: string;
   imagesBase64: string[];
   targets: LojarlPostTarget[];
 }
 
-/** Até quatro desenhos, um depois do outro. */
+/** Até dez desenhos, um depois do outro. */
 const CHECK_TIMEOUT_MS = 120_000;
 
 interface AlertMatch { alertId: number; itemKeys: string[] }
@@ -61,7 +62,7 @@ export async function deliverLojarlShopPost(
           chat_id: target.chatId,
           message_thread_id: target.threadId,
           photo: buffers[0],
-          caption: payload.caption.slice(0, 1024),
+          caption: payload.caption,
           parse_mode: 'HTML',
         }));
       } else if (buffers.length > 1) {
@@ -71,7 +72,7 @@ export async function deliverLojarlShopPost(
           media: buffers.slice(0, 10).map((file, idx) => ({
             type: 'photo',
             media: file,
-            ...(idx === 0 ? { caption: payload.caption.slice(0, 1024), parse_mode: 'HTML' } : {}),
+            ...(idx === 0 ? { caption: payload.caption, parse_mode: 'HTML' } : {}),
           })),
         }));
       } else {
