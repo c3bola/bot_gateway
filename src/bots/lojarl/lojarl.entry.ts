@@ -68,7 +68,7 @@ export async function deliverLojarlShopPost(
         await withRetry(() => callTelegram(telegram, 'sendMediaGroup', {
           chat_id: target.chatId,
           message_thread_id: target.threadId,
-          media: buffers.slice(0, 4).map((file, idx) => ({
+          media: buffers.slice(0, 10).map((file, idx) => ({
             type: 'photo',
             media: file,
             ...(idx === 0 ? { caption: payload.caption.slice(0, 1024), parse_mode: 'HTML' } : {}),

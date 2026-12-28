@@ -317,3 +317,17 @@ describe('grupos bloqueados', () => {
     assert.deepEqual(await run(), [{ botId: 'b1', status: 'failed', error: 'Bad Request: algo' }]);
   });
 });
+
+it('the tokens changed in the database reach the .env, and nothing else in it changes', async (t) => {
+  const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+  const { syncEnvTokens } = require('../dist/core/telegram/envTokens');
+  const folder = mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'fnbr-env-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = `${folder}/.env`;
+  const before = '# FAKE_BOT_TOKEN=111:old\r\nTELEGRAM_BOT_TOKEN="111:old" # login\r\nLOGGER_BOT_TOKEN=222:old\nAWARDS_BOT_TOKEN=\nELEMENTARIO_BOT_TOKEN=333:old\nOTHER_BOT_TOKEN=444:same\nDB_PASSWORD=111:old\n';
+  writeFileSync(file, before);
+  const tokens = ['111:new$&-_', '222:revoked', '444:same'];
+  const result = await syncEnvTokens(file, tokens, async (token) => token !== '222:revoked');
+  assert.deepEqual(result, { updated: ['TELEGRAM_BOT_TOKEN'], unknown: ['ELEMENTARIO_BOT_TOKEN'], rejected: ['LOGGER_BOT_TOKEN'] });
+  assert.equal(readFileSync(file, 'utf8'), before.replace('"111:old"', () => '"111:new$&-_"'));
+});

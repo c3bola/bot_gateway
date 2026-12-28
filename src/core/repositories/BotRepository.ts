@@ -9,6 +9,12 @@ export interface ActiveBot {
 }
 
 export class BotRepository {
+  /** Tokens de todos os bots, também dos desligados: o login pode usar um deles. */
+  public async getTokens(): Promise<string[]> {
+    const { rows } = await dbPool.query<{ bot_token: string }>("SELECT bot_token FROM bot_engine.tb_bot WHERE bot_token ~ '^[0-9]+:'");
+    return rows.map((row) => row.bot_token);
+  }
+
   public async getActiveBots(): Promise<ActiveBot[]> {
     const query = `
       SELECT id_bot, bot_token, category, fk_id_source_bot
