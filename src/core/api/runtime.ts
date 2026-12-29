@@ -1,7 +1,7 @@
 import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
-  ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubRights, Community, CommunityPatch,
+  ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubUpgrade, ClubRights, Community, CommunityPatch,
   Extra, Giveaway, MembershipReport, MemberState, MetricsBatch, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TitleHolder, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
@@ -320,6 +320,11 @@ export class BotRuntime {
     return (await orNull(this.call<{ rights: ClubRights | null }>('GET', `/club/rights/${telegramUserId}`)))?.rights ?? null;
   }
 
+  /** Planos maiores e quanto custa mudar hoje. Vazio para quem não assina. */
+  async clubUpgrades(telegramUserId: number): Promise<ClubUpgrade[]> {
+    return (await orNull(this.call<{ upgrades: ClubUpgrade[] }>('GET', `/club/upgrades/${telegramUserId}`)))?.upgrades ?? [];
+  }
+
   // ---- Divulgações ----
   reserveGroupPromotion(input: { user: TelegramUser; chatId: number; messageId: number; caption: string }): Promise<ReserveResult> {
     return this.call('POST', '/promotions/group', input);
@@ -429,6 +434,10 @@ export class BotRuntime {
 
   chooseMercadoPagoPlan(paymentId: string, telegramUserId: number, planId: number, months: number): Promise<MercadoPagoChooseResult> {
     return this.call('POST', `/mercado-pago/payments/${encodeURIComponent(paymentId)}/choose`, { telegramUserId, planId, months });
+  }
+
+  upgradeWithMercadoPago(paymentId: string, telegramUserId: number, planId: number): Promise<MercadoPagoChooseResult> {
+    return this.call('POST', `/mercado-pago/payments/${encodeURIComponent(paymentId)}/upgrade`, { telegramUserId, planId });
   }
 
   requestMercadoPagoSupport(paymentId: string, telegramUserId: number): Promise<MercadoPagoSupportResult> {

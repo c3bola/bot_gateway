@@ -1,6 +1,6 @@
 import { Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
-import { MercadoPagoNotifyPayload, MercadoPagoPlanOption, MercadoPagoUnmatchedPayload } from '../../core/api/types';
+import { ClubUpgrade, MercadoPagoNotifyPayload, MercadoPagoPlanOption, MercadoPagoUnmatchedPayload } from '../../core/api/types';
 import { RunningBot, runningBots } from '../../core/running';
 import { clubConfirmation } from '../../core/telegram/clubNotice';
 import { syncClubMember } from '../../core/telegram/clubTitle';
@@ -47,6 +47,12 @@ function buildPlanMessage(plan: MercadoPagoPlanOption, amountPaid: number): stri
     + 'Escolha abaixo como gostaria de assinar:';
 }
 
+function buildUpgradeMessage(upgrades: ClubUpgrade[]): string {
+  return `⬆️ <b>Upgrade de plano</b>\n\nEste pagamento também serve para mudar de plano pelos ${upgrades[0].days} dias que faltam da sua assinatura. A validade continua ${formatDate(upgrades[0].endDate)}.\n\n`
+    + upgrades.map((item) => `• <b>${esc(item.planName)}</b>: ${formatMoney(item.price)}`).join('\n')
+    + '\n\n⚠️ O valor inteiro do pagamento é usado no upgrade.';
+}
+
 function buildPlanButtons(paymentRecordId: string, plan: MercadoPagoPlanOption) {
   // Até 3 opções de meses + 1 botão "Falar com adm" = máximo 4 opções
   const rows = plan.monthOptions.slice(0, 3).map((option) => [
@@ -78,7 +84,8 @@ export async function notifyMercadoPagoPix(
   const supportAlerted = await sendSupportGroupAlert(guardaoiBot, sorteioBot, alertHtml);
 
   const options = payload.options.slice(0, 4);
-  if (!options.length) {
+  const upgrades = (payload.upgrades ?? []).slice(0, 4);
+  if (!options.length && !upgrades.length) {
     const delivered = await sendPrivate(
       sorteioBot.telegraf.telegram,
       payload.user.telegramId,
@@ -96,7 +103,7 @@ export async function notifyMercadoPagoPix(
     payload.user.telegramId,
     `💳 <b>Pagamento PIX detectado!</b>\n\n`
     + `Com base nos seus dados cadastrados, identificamos um pagamento no valor de <b>${formatMoney(payload.amount)}</b>.\n\n`
-    + `👇 Abaixo estão ${options.length === 1 ? 'a opção de plano disponível' : `as ${options.length} opções de planos disponíveis`} para esse valor. `
+    + (!options.length ? '👇 Este valor serve para um upgrade do seu plano. ' : `👇 Abaixo estão ${options.length === 1 ? 'a opção de plano disponível' : `as ${options.length} opções de planos disponíveis`} para esse valor. `)
     + 'Escolha a desejada ou toque em <b>Falar com adm</b>:',
   );
 
@@ -113,6 +120,14 @@ export async function notifyMercadoPagoPix(
       buildPlanMessage(plan, payload.amount),
       buildPlanButtons(payload.paymentRecordId, plan),
     );
+  }
+
+  if (upgrades.length) {
+    await sleep(120);
+    await sendPrivate(sorteioBot.telegraf.telegram, payload.user.telegramId, buildUpgradeMessage(upgrades), keyboard([
+      ...upgrades.map((item) => [button(`⬆️ Mudar para ${item.planName} (${formatMoney(item.price)})`, `mp_up_${payload.paymentRecordId}_${item.planId}`)]),
+      [button('👤 Falar com adm', `mp_adm_${payload.paymentRecordId}`)],
+    ]));
   }
 
   return { delivered: true, supportAlerted };
@@ -180,6 +195,19 @@ export function registerMercadoPagoPaymentButtons(bot: Telegraf, runtime: BotRun
       undefined,
       { outcome: 'applied', actorId: user.id, targetId: user.id, reference: result.mpPaymentId },
     );
+  });
+
+  // Upgrade: troca o plano pelos dias que faltam, sem mudar a validade
+  registerAction(bot, runtime, new RegExp(`^mp_up_(${UUID_PATTERN})_(\\d+)$`, 'i'), 'community', async (ctx, [, paymentId, planIdRaw]) => {
+    const user = toUser(ctx.from!);
+    const result = await runtime.upgradeWithMercadoPago(paymentId, user.id, Number(planIdRaw));
+    await syncClubMember(user.id).catch(() => null);
+    const notice = await clubConfirmation(runtime, user.id, ['🤖 <b>Registro:</b> Automático (Mercado Pago)']).catch(() => null);
+    await editHtml(ctx, notice?.html ?? `⬆️ <b>Upgrade feito!</b>\n\n📦 <b>Plano:</b> ${esc(result.planName)}\n📆 <b>Válida até:</b> ${formatDate(result.endDate)}\n💰 <b>Valor pago:</b> ${formatMoney(result.amount)}`, notice?.markup);
+    await sendLog(ctx.telegram, runtime, 'subscription',
+      `⬆️ <b>Upgrade de Plano (Mercado Pago)</b>\n\n👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n📦 <b>Novo plano:</b> ${esc(result.planName)}\n`
+      + `📆 <b>Válida até:</b> ${formatDate(result.endDate)}\n💰 <b>Valor pago:</b> ${formatMoney(result.amount)}\n🆔 <b>Pagamento MP:</b> <code>${esc(result.mpPaymentId)}</code>`,
+      undefined, { outcome: 'applied', actorId: user.id, targetId: user.id, reference: result.mpPaymentId });
   });
 
   // Botão "Falar com adm" -> flag "a definir plano" + abertura do ticket no fluxo de atendimento existente

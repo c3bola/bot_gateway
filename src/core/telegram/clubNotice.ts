@@ -1,3 +1,4 @@
+import type { Telegram } from 'telegraf';
 import type { InlineKeyboardMarkup } from 'telegraf/types';
 import { BotRuntime } from '../api/runtime';
 import { ClubRights, TelegramUser } from '../api/types';
@@ -59,7 +60,7 @@ export async function clubConfirmation(runtime: BotRuntime, userId: number, extr
   const benefits = benefitLines(rights);
   const buttons = rights.isSuspended ? [] : await clubGroupButtons(userId);
   const html = [
-    payments.length > 1 ? '🎉 <b>Assinatura renovada!</b>' : '🎉 <b>Assinatura confirmada! Boas-vindas ao Clubinho!</b>', '',
+    payments[0]?.isUpgrade ? '⬆️ <b>Upgrade feito!</b> O novo plano já está valendo.' : payments.length > 1 ? '🎉 <b>Assinatura renovada!</b>' : '🎉 <b>Assinatura confirmada! Boas-vindas ao Clubinho!</b>', '',
     `📦 <b>Plano:</b> ${esc(rights.planName)}`, ...(rights.expiresAt
       ? [`📆 <b>Válida até:</b> ${formatDate(rights.expiresAt)}`, `⏰ <b>Restam:</b> ${plural(daysLeft(rights.expiresAt), 'dia', 'dias')}`] : []), ...(payments[0] ? [`💰 <b>Valor pago:</b> ${formatMoney(payments[0].amount)}`] : []), ...extraLines,
     ...(rights.isSuspended ? ['', '⏸️ Os benefícios estão suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.']
@@ -70,9 +71,21 @@ export async function clubConfirmation(runtime: BotRuntime, userId: number, extr
   return { html, markup: buttons.length ? keyboard(buttons.map((item) => [item])) : undefined };
 }
 
+/** No bot, quem registra a escolha do plano é o próprio botão; no site, a equipe fica sabendo por aqui. */
+async function logSiteChoice(telegram: Telegram, runtime: BotRuntime, userId: number): Promise<void> {
+  const [[payment], subscribers] = await Promise.all([runtime.payments(userId), runtime.subscribers()]);
+  if (!payment) return;
+  const name = subscribers.find((item) => item.telegramId === userId)?.name;
+  await sendLog(telegram, runtime, 'subscription',
+    `🤖 <b>${payment.isUpgrade ? 'Upgrade Registrado' : 'Assinatura Registrada'} pelo site (Mercado Pago)</b>\n\n👤 <b>Usuário:</b> ${mentionUser({ id: userId, firstName: name })}\n🆔 <b>ID:</b> <code>${userId}</code>\n`
+    + `📦 <b>Plano:</b> ${esc(payment.planName ?? 'Clubinho')}\n📆 <b>Válida até:</b> ${formatDate(payment.endDate)}\n💰 <b>Valor pago:</b> ${formatMoney(payment.amount)}`,
+    undefined, { outcome: 'applied', actorId: userId, targetId: userId, reference: payment.mpPaymentId ?? undefined });
+}
+
 /** Pagamento registrado no painel: avisa a pessoa e, se ela nunca abriu o bot, avisa a equipe. */
-export async function notifyFromPanel({ telegraf: { telegram }, runtime }: RunningBot, userId: number): Promise<void> {
+export async function notifyFromPanel({ telegraf: { telegram }, runtime }: RunningBot, userId: number, isFromSite = false): Promise<void> {
   const notice = await clubConfirmation(runtime, userId);
+  if (isFromSite) await logSiteChoice(telegram, runtime, userId);
   if (!notice || await sendPrivate(telegram, userId, notice.html, notice.markup)) return;
   const person: TelegramUser = { id: userId, firstName: (await runtime.subscribers()).find((item) => item.telegramId === userId)?.name };
   await sendLog(telegram, runtime, 'subscription',

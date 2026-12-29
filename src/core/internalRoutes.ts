@@ -173,9 +173,9 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       await revokeSubscription(bot.runtime, subscriptionId, telegramUserId);
       return { ok: true };
     });
-    withRaffleBot('/internal/subscriptions/apply', async (bot, { telegramUserId, notify }: { telegramUserId: number; notify?: boolean }) => {
+    withRaffleBot('/internal/subscriptions/apply', async (bot, { telegramUserId, notify, isFromSite }: { telegramUserId: number; notify?: boolean; isFromSite?: boolean }) => {
       // O título pode falhar em algum grupo; o aviso do pagamento sai mesmo assim, sem a API esperar por ele.
-      if (notify) runInBackground(`avisar da assinatura de ${telegramUserId}`, () => notifyFromPanel(bot, telegramUserId));
+      if (notify) runInBackground(`avisar da assinatura de ${telegramUserId}`, () => notifyFromPanel(bot, telegramUserId, isFromSite));
       await syncClubMember(telegramUserId);
       return { ok: true };
     });

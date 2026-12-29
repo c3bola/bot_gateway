@@ -26,11 +26,25 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
         return respond(ctx, runtime, 'assinatura/admin', { quotas: quotaLines(rights) });
       }
       if (!subscriber) return respond(ctx, runtime, 'assinatura/none');
+      const upgrades = await runtime.clubUpgrades(ctx.from!.id);
       await respond(ctx, runtime, 'assinatura', {
         status: subscriber.isSuspended ? '⏸️ <b>Status:</b> Benefícios suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.' : '✅ <b>Status:</b> Ativa',
         plan: rights ? esc(rights.planName) : 'Clubinho', expires: formatDate(subscriber.expiresAt), days: daysLeft(subscriber.expiresAt), monthly: formatMoney(subscriber.monthlyAmount),
         title: subscriber.customTag ? `🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : '', quotas: quotaLines(rights),
+        upgrade: upgrades.length ? '⬆️ Quer um plano maior? Veja quanto falta com /upgrade.' : '',
       });
+    },
+
+    upgrade: async (ctx) => {
+      const [rights, upgrades, config] = await Promise.all([runtime.clubRights(ctx.from!.id), runtime.clubUpgrades(ctx.from!.id), runtime.cashConfig()]);
+      if (!rights?.expiresAt) return respond(ctx, runtime, 'upgrade/none');
+      const plan = esc(rights.planName);
+      if (!upgrades.length) return respond(ctx, runtime, 'upgrade/top', { plan });
+      await respond(ctx, runtime, 'upgrade', {
+        plan, expires: formatDate(rights.expiresAt), days: daysLeft(rights.expiresAt), pix_key: config.pixKey ? esc(config.pixKey) : 'fale com um administrador',
+        holder: config.pixHolder ? `👤 <b>Titular:</b> ${esc(config.pixHolder)}` : '',
+        upgrades: upgrades.map((item) => `• <b>${esc(item.planName)}</b>: ${formatMoney(item.price)} agora, e ${formatMoney(item.monthlyPrice)}/mês na renovação`).join('\n'),
+      }, keyboard([[{ text: '📝 Cadastro PIX automático', callback_data: 'mp_reg_start' }]]));
     },
 
     pix: async (ctx) => {

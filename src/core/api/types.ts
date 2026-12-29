@@ -200,11 +200,13 @@ export interface BanVote {
 }
 export interface Payment {
   id: number; amount: number; months: number; startDate: string; endDate: string; paymentMethod: string; paidAt: string;
-  planName?: string | null; isAutomatic?: boolean; planPending?: boolean; mpPaymentId?: string | null;
+  planName?: string | null; isUpgrade?: boolean; isAutomatic?: boolean; planPending?: boolean; mpPaymentId?: string | null;
 }
 export interface MercadoPagoProfile {
   userId: string; fullName: string; cpfMasked: string; email: string | null; updatedAt: string;
 }
+/** Plano mais caro para os dias que faltam: a validade não muda. */
+export interface ClubUpgrade { planId: number; planName: string; monthlyPrice: number; price: number; days: number; endDate: string }
 export interface MercadoPagoMonthOption { months: number; totalPrice: number }
 export interface MercadoPagoPlanOption {
   planId: number; planCode: string; planName: string; monthlyPrice: number; maxMonths: number;
@@ -213,7 +215,7 @@ export interface MercadoPagoPlanOption {
 }
 export interface MercadoPagoChooseResult {
   paymentRecordId: string; mpPaymentId: string; amount: number; months: number; planId: number; planName: string;
-  startDate: string; endDate: string; isAutomatic: boolean; subscriber: Subscriber;
+  startDate: string; endDate: string; isAutomatic: boolean; isUpgrade?: boolean; subscriber: Subscriber;
 }
 export interface MercadoPagoSupportResult {
   paymentRecordId: string; mpPaymentId: string; amount: number; payerName: string | null; planPending: boolean;
@@ -223,6 +225,8 @@ export interface MercadoPagoNotifyPayload {
   paymentRecordId: string; mpPaymentId: string; amount: number; payerName: string; payerCpf: string | null;
   user: { id: string; telegramId: number; name: string; username: string | null };
   options: MercadoPagoPlanOption[];
+  /** Planos maiores que o valor recebido cobre. Ausente numa API anterior. */
+  upgrades?: ClubUpgrade[];
 }
 export interface MercadoPagoUnmatchedPayload {
   paymentRecordId: string; mpPaymentId: string; amount: number; status: 'unmatched' | 'ambiguous' | 'refunded';
