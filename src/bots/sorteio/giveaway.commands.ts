@@ -12,10 +12,10 @@ const MILESTONE = 10;
 const RULES = { channel: '@CentralFortnite', messageId: 49, link: 'https://t.me/CentralFortnite/49' };
 
 const JOIN_ANSWERS = {
-  joined: (name: string) => `${name} está participando do sorteio!`,
-  already_joined: () => 'Você já está participando do sorteio.',
-  closed: () => '❌ Este sorteio já foi encerrado.',
-  subscription_required: () => '⭐ Este sorteio é exclusivo para assinantes do Clubinho. Use /assinatura no meu privado para ver a sua situação.',
+  joined: (name: string) => `${name} está participando da ação promocional!`,
+  already_joined: () => 'Você já está participando da ação promocional.',
+  closed: () => '❌ Esta ação promocional já foi encerrada.',
+  subscription_required: () => '⭐ Esta ação promocional é exclusiva para assinantes do Clubinho. Use /assinatura no meu privado para ver a sua situação.',
 };
 
 export function giveawayCommands(_runtime: BotRuntime): Record<string, CommandHandler> {
@@ -42,7 +42,7 @@ export function registerGiveawayButtons(bot: Telegraf, runtime: BotRuntime): voi
 
   registerAction(bot, runtime, /^sortear_([^_]+)$/, 'admin', async (ctx, [, id]) => {
     const giveaway = await runtime.drawGiveaway(id);
-    await ctx.answerCbQuery('Sorteio finalizado!', { show_alert: true }).catch(() => undefined);
+    await ctx.answerCbQuery('Ação promocional finalizada!', { show_alert: true }).catch(() => undefined);
     await announceResult(ctx.telegram, giveaway);
     await logRaffle(ctx, runtime, '🎊 <b>Sorteio finalizado</b>', giveaway, [
       `👥 <b>Participantes:</b> ${giveaway.participants.length}`, `🏆 <b>Vencedores:</b>\n${winnersOf(giveaway).map((winner, index) => `${index + 1}º - ${mentionPerson(winner)}`).join('\n')}`]);
@@ -50,7 +50,7 @@ export function registerGiveawayButtons(bot: Telegraf, runtime: BotRuntime): voi
 
   registerAction(bot, runtime, /^cancelar_([^_]+)$/, 'admin', async (ctx, [, id]) => {
     const giveaway = await runtime.cancelGiveaway(id);
-    await ctx.answerCbQuery('✅ Sorteio cancelado com sucesso!', { show_alert: true }).catch(() => undefined);
+    await ctx.answerCbQuery('✅ Ação promocional cancelada com sucesso!', { show_alert: true }).catch(() => undefined);
     await announceResult(ctx.telegram, giveaway);
     await logRaffle(ctx, runtime, '❌ <b>Sorteio cancelado</b>', giveaway);
   });
@@ -65,7 +65,7 @@ export function parseResult(message: Pick<IncomingMessage, 'text' | 'caption' | 
   for (const entity of message.entities ?? message.caption_entities ?? []) {
     if (entity.type === 'text_mention' && entity.offset > heading.index) winners.set(entity.user.id, toUser(entity.user));
   }
-  const date = /Sorteio realizado em:\s*(.+?)$/im.exec(text)?.[1];
+  const date = /(?:Sorteio realizado|Ação realizada) em:\s*(.+?)$/im.exec(text)?.[1];
   return {
     title: (parseCaption(text).title ?? text.split('\n').find((line) => line.trim())!.trim()).slice(0, 255),
     winners: [...winners.values()], drawnAt: date && parseDateTime(date),

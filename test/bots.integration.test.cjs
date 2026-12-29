@@ -108,7 +108,7 @@ describe('bots com a API', { skip }, () => {
       const notices = calls.filter((call) => call.method === 'sendMessage' && /Você ganhou/.test(textOf(call)));
       assert.deepEqual(notices.map((call) => call.payload.chat_id).sort(), [ana.id, bia.id], JSON.stringify(notices));
       const [again] = await tap(bots.sorteio, group, owner, `sortear_${giveaway.id}`);
-      assert.match(again.payload.text, /já foi encerrado/);
+      assert.match(again.payload.text, /já foi encerrada/);
     });
 
     it('libera os recursos do Clubinho só para assinantes', async () => {
@@ -117,7 +117,7 @@ describe('bots com a API', { skip }, () => {
       assert.match(texts(await say(bots.sorteio, chatOf(bia), bia, '/assinatura')), /não possui assinatura/);
       // A parte da comunidade e o total só existem na resposta para a equipe.
       const memberCash = texts(await say(bots.sorteio, chatOf(ana), ana, '/caixa'));
-      assert.match(memberCash, /Caixa de Sorteio/);
+      assert.match(memberCash, /Caixa de Ações Promocionais/);
       assert.doesNotMatch(memberCash, /Comunidade|Total/);
       assert.match(texts(await say(bots.sorteio, chatOf(owner), owner, '/caixa')), /Caixa da Comunidade[\s\S]*Total arrecadado/);
       assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/caixa mes')), /Apenas administradores/);

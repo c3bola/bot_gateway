@@ -19,9 +19,9 @@ export const winnersOf = (giveaway: Giveaway) =>
 
 function markupFor({ id, status }: Giveaway): InlineKeyboardMarkup {
   return keyboard(status === 'Ativo' ? [
-    [button('Participar do sorteio', `participar_${id}`)],
-    [button('Sortear (apenas adm)', `sortear_${id}`)],
-    [button('❌ Cancelar sorteio', `cancelar_${id}`)],
+    [button('Participar da ação', `participar_${id}`)],
+    [button('Apurar (apenas adm)', `sortear_${id}`)],
+    [button('❌ Cancelar ação', `cancelar_${id}`)],
   ] : []);
 }
 
@@ -29,7 +29,7 @@ function markupFor({ id, status }: Giveaway): InlineKeyboardMarkup {
 function bodyOf({ title, date, type, value, description }: Giveaway): string {
   if (description?.includes(title)) return description;
   return [
-    `🎉 ${title}`, '', date && `📅 Data do Sorteio: ${formatDateTime(date)}`, `🏷️ Tipo de Sorteio: ${type}`, value && `💰 Valor: ${value}`,
+    `🎉 ${title}`, '', date && `📅 Data da Ação Promocional: ${formatDateTime(date)}`, `🏷️ Tipo de Ação: ${type}`, value && `💰 Valor: ${value}`,
     description && `\n${description}`,
   ].filter((line) => typeof line === 'string').join('\n').trim();
 }
@@ -37,13 +37,13 @@ function bodyOf({ title, date, type, value, description }: Giveaway): string {
 function footerOf(giveaway: Giveaway): string {
   const { participants, status, drawnAt } = giveaway;
   const lines = participants.length ? [`Participantes: ${participants.length}`] : [];
-  if (status === 'Cancelado') lines.push('❌ <b>SORTEIO CANCELADO</b>');
+  if (status === 'Cancelado') lines.push('❌ <b>AÇÃO PROMOCIONAL CANCELADA</b>');
   if (status === 'Finalizado') {
     const winners = winnersOf(giveaway);
     const names = winners.slice(0, WINNERS_IN_CAPTION).map((person) => mentionPerson({ ...person, name: person.name.slice(0, 40) }));
     if (winners.length > names.length) names.push(`e mais ${winners.length - names.length}`);
     lines.push(`${winners.length === 1 ? 'O vencedor é' : 'Os vencedores são'}:\n${names.join('\n')}`);
-    if (drawnAt) lines.push(`Sorteio realizado em: ${formatDateTime(drawnAt)}`);
+    if (drawnAt) lines.push(`Ação realizada em: ${formatDateTime(drawnAt)}`);
   }
   return lines.join('\n\n');
 }
@@ -108,7 +108,7 @@ export async function announceResult(telegram: Telegram, giveaway: Giveaway): Pr
     sendExtra({ replyTo: giveaway.telegramMessageId ?? undefined })));
   for (const [index, winner] of winners.entries()) {
     if (!winner.telegramId) continue;
-    await sendPrivate(telegram, winner.telegramId, `🎉 <b>Parabéns! Você ganhou um sorteio!</b>\n\n🏆 <b>Posição:</b> ${index + 1}º lugar\n📝 <b>Sorteio:</b> ${esc(giveaway.title)}\n💬 <b>Grupo:</b> ${esc(giveaway.groupName)}\n📅 <b>Data:</b> ${formatDateTime(giveaway.drawnAt ?? new Date())}\n\n✨ Entre em contato com os administradores para resgatar seu prêmio!`);
+    await sendPrivate(telegram, winner.telegramId, `🎉 <b>Parabéns! Você ganhou uma ação promocional!</b>\n\n🏆 <b>Posição:</b> ${index + 1}º lugar\n📝 <b>Ação promocional:</b> ${esc(giveaway.title)}\n💬 <b>Grupo:</b> ${esc(giveaway.groupName)}\n📅 <b>Data:</b> ${formatDateTime(giveaway.drawnAt ?? new Date())}\n\n✨ Entre em contato com os administradores para resgatar seu prêmio!`);
     await sleep(MESSAGE_INTERVAL_MS);
   }
 }
@@ -116,8 +116,8 @@ export async function announceResult(telegram: Telegram, giveaway: Giveaway): Pr
 /** Sorteios do Clubinho são avisados no privado de cada assinante. */
 export async function notifySubscribers(telegram: Telegram, runtime: BotRuntime, giveaway: Giveaway, messageId: number): Promise<void> {
   if (!giveaway.requiresSubscription) return;
-  const text = `🎉 <b>Novo Sorteio Disponível!</b>\n\n🎯 <b>${esc(giveaway.title)}</b>\n📅 <b>Data:</b> ${giveaway.date ? formatDateTime(giveaway.date) : 'A definir'}\n🏷️ <b>Tipo:</b> ${esc(giveaway.type)}\n💬 <b>Grupo:</b> ${esc(giveaway.groupName)}\n\n✨ Participe agora para concorrer!`;
-  const link = keyboard([[{ text: '🎟️ Abrir sorteio', url: messageLink(giveaway.groupTelegramId, messageId) }]]);
+  const text = `🎉 <b>Nova Ação Promocional Disponível!</b>\n\n🎯 <b>${esc(giveaway.title)}</b>\n📅 <b>Data:</b> ${giveaway.date ? formatDateTime(giveaway.date) : 'A definir'}\n🏷️ <b>Tipo:</b> ${esc(giveaway.type)}\n💬 <b>Grupo:</b> ${esc(giveaway.groupName)}\n\n✨ Participe agora para concorrer!`;
+  const link = keyboard([[{ text: '🎟️ Abrir ação promocional', url: messageLink(giveaway.groupTelegramId, messageId) }]]);
   for (const { telegramId, status } of await runtime.subscribers()) {
     if (!telegramId || status === 'Inativo') continue;
     await sendPrivate(telegram, telegramId, text, link);

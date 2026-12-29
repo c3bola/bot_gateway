@@ -62,7 +62,7 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       const cash = await runtime.cash(ctx.from!.id);
       if (cash.audience !== 'staff') return replyHtml(ctx, '❌ Apenas administradores podem ver o histórico.');
       const report = cashReport(args.toLowerCase(), cash);
-      if (!report) return replyHtml(ctx, '❌ <b>Parâmetro inválido!</b>\n\n• <code>/caixa</code> - Caixa do mês corrente\n• <code>/caixa mes</code> - Histórico mensal completo\n• <code>/caixa mes:sorteio</code> - Histórico do caixa de sorteio\n• <code>/caixa mes:comunidade</code> - Histórico do caixa da comunidade\n• <code>/caixa total</code> - Total acumulado\n• <code>/caixa total:detalhe</code> - Total com o detalhe de cada mês');
+      if (!report) return replyHtml(ctx, '❌ <b>Parâmetro inválido!</b>\n\n• <code>/caixa</code> - Caixa do mês corrente\n• <code>/caixa mes</code> - Histórico mensal completo\n• <code>/caixa mes:acoes</code> - Histórico do caixa de ações promocionais\n• <code>/caixa mes:comunidade</code> - Histórico do caixa da comunidade\n• <code>/caixa total</code> - Total acumulado\n• <code>/caixa total:detalhe</code> - Total com o detalhe de cada mês');
       for (const part of splitText(report)) await ctx.telegram.sendMessage(ctx.chat!.id, part, sendExtra({ replyTo: message.message_id, threadId: threadOf(message) }));
     },
 
@@ -141,11 +141,11 @@ function cashReport(option: string, { months, total }: { months: CashMonth[]; to
   const complete = (month: CashMonth) => [...raffle(month), `   🏘️ Comunidade: ${formatMoney(month.communityIncome)}`, `   📊 Assinaturas: ${month.subscribers}`];
   const history = (title: string, details: (month: CashMonth) => string[]) =>
     [title, '', ...(months.length ? months.map((month) => [`📅 <b>${monthName(month.month)}</b>`, ...details(month), ''].join('\n')) : ['<i>Nenhum histórico disponível.</i>'])];
-  const summary = ['💰 <b>Total Acumulado</b>', '', '🎲 <b>Caixa de Sorteio</b>', ...raffle(total), '', '🏘️ <b>Caixa da Comunidade</b>', `   💵 ${formatMoney(total.communityIncome)}`, '',
+  const summary = ['💰 <b>Total Acumulado</b>', '', '🎲 <b>Caixa de Ações Promocionais</b>', ...raffle(total), '', '🏘️ <b>Caixa da Comunidade</b>', `   💵 ${formatMoney(total.communityIncome)}`, '',
     `💸 <b>Saldo geral:</b> ${formatMoney(total.raffleBalance + total.communityIncome)}`, `📅 <b>Meses registrados:</b> ${months.length}`, `👥 <b>Assinantes ativos:</b> ${total.subscribers}`];
   switch (option) {
     case 'mes': case 'mês': return history('📊 <b>Histórico Mensal Completo</b>', complete);
-    case 'mes:sorteio': case 'mês:sorteio': return history('🎲 <b>Histórico do Caixa de Sorteio</b>', raffle);
+    case 'mes:acoes': case 'mês:acoes': case 'mes:ações': case 'mês:ações': case 'mes:sorteio': case 'mês:sorteio': return history('🎲 <b>Histórico do Caixa de Ações Promocionais</b>', raffle);
     case 'mes:comunidade': case 'mês:comunidade': return history('🏘️ <b>Histórico do Caixa da Comunidade</b>', (month) => [`   💵 ${formatMoney(month.communityIncome)}`]);
     case 'total': return summary;
     case 'total:detalhe': return [...summary, '', ...history('📊 <b>Detalhe por mês</b>', complete)];

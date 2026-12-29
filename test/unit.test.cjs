@@ -34,6 +34,7 @@ describe('leitura do que os administradores digitam', () => {
   it('extrai os campos da legenda do sorteio', () => {
     assert.deepEqual(load().parseCaption('Título: Skin do mês\nData do Sorteio: 24/12/2026 às 20h\nTipo de Sorteio: Mensal\nValor: R$ 38,50.\nDescrição do Prêmio:\nUma skin'),
       { title: 'Skin do mês', date: '2026-12-24T20:00:00-03:00', type: 'Mensal', cost: 38.5 });
+    assert.deepEqual(load().parseCaption('Título: Skin\nData da Ação Promocional: 24/12/2026 às 20h\nTipo de Ação: Mensal'), { title: 'Skin', date: '2026-12-24T20:00:00-03:00', type: 'Mensal', cost: undefined });
   });
 
   it('identifica os vencedores de um resultado antigo só pelas menções depois do título', () => {
@@ -56,7 +57,7 @@ describe('texto do sorteio', () => {
     const visible = text.replace(/<[^>]+>/g, '');
     assert.ok(visible.length <= 1024, `${visible.length} caracteres`);
     assert.match(visible, /e mais 35/);
-    assert.match(visible, /Sorteio realizado em/);
+    assert.match(visible, /Ação realizada em/);
   });
 
   it('preserva a legenda original e escapa HTML', () => {

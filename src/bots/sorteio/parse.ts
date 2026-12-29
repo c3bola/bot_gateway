@@ -29,15 +29,15 @@ export function parseDateTime(input: string): string | undefined {
 
 export interface CaptionInfo { title?: string; date?: string; type?: string; cost?: number }
 
-/** Campos que os administradores escrevem na legenda da foto do sorteio. */
+/** Campos que os administradores escrevem na legenda da foto. "Sorteio" segue aceito, para as legendas antigas. */
 export function parseCaption(caption: string): CaptionInfo {
   const field = (pattern: RegExp) => pattern.exec(caption)?.[1].trim() || undefined;
-  const date = field(/Data do Sorteio:\s*(.+?)(?:\n|$)/i);
+  const date = field(/Data (?:do Sorteio|da Ação(?: Promocional)?):\s*(.+?)(?:\n|$)/i);
   const value = field(/Valor:\s*R?\$?\s*([\d,.]+)/i);
   return {
     title: field(/Título:\s*(.+?)(?:\n|$)/i),
     date: date && parseDateTime(date),
-    type: field(/Tipo de Sorteio:\s*(.+?)(?:\n|$)/i)?.slice(0, 50),
+    type: field(/Tipo de (?:Sorteio|Ação(?: Promocional)?):\s*(.+?)(?:\n|$)/i)?.slice(0, 50),
     cost: value ? parseMoney(value.replace(/[.,]+$/, '')) ?? undefined : undefined,
   };
 }

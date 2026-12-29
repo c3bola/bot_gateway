@@ -16,7 +16,7 @@ const plural = (count: number, one: string, many: string): string => `${count} $
 
 const BENEFITS: [keyof ClubRights['benefits'], string][] = [
   ['tagCustomizada', '🏷️ Título próprio nos grupos (/settag)'], ['falarGrupoFechado', '🌙 Falar com o grupo fechado'],
-  ['bypassSlowMode', '⚡ Sem espera no modo lento'], ['acoesPromocionais', '🎁 Sorteios e ações do Clubinho'], ['opinarDecisoes', '💡 Opinar nas decisões da comunidade'],
+  ['bypassSlowMode', '⚡ Sem espera no modo lento'], ['acoesPromocionais', '🎁 Ações promocionais do Clubinho'], ['opinarDecisoes', '💡 Opinar nas decisões da comunidade'],
   ['votarBan', '🗳️ Votar nos banimentos'], ['publicarCombos', '🎨 Publicar combos no site'],
 ];
 
