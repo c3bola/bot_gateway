@@ -14,7 +14,7 @@ import { registerUpgradeButtons } from './club.upgrade';
 import { generalCommands } from './general.commands';
 import { giveawayCommands, registerGiveawayButtons } from './giveaway.commands';
 import { registerMercadoPagoPaymentButtons } from './mp.payments';
-import { handleMercadoPagoRegistrationMessage, mercadoPagoCommands, registerMercadoPagoRegistrationButtons } from './mp.registration';
+import { handlePixIdMessage, mercadoPagoCommands, registerMercadoPagoRegistrationButtons } from './mp.registration';
 import { handleReceiptMessage, nudgeRegistration, receiptCommands, registerReminderButtons } from './onboarding';
 
 const ROUTINE_TIME = '06:00';
@@ -39,7 +39,7 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
     const message = messageOf(ctx);
     if (!message) return;
     if (await handleReceiptMessage(ctx, runtime, message)) return;
-    await handleMercadoPagoRegistrationMessage(ctx, runtime, message);
+    await handlePixIdMessage(ctx, runtime, message);
   });
 
   // Duas instâncias avisariam o mesmo assinante duas vezes.

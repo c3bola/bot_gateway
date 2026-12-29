@@ -46,7 +46,7 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       await respond(ctx, runtime, 'pix', {
         base_value: formatMoney(config.baseValue), plans: planLines(plans), months, pix_key: esc(config.pixKey), holder: config.pixHolder ? `👤 <b>Titular:</b> ${esc(config.pixHolder)}` : '',
       },
-        keyboard([[{ text: '📝 Cadastro PIX automático', callback_data: 'mp_reg_start' }]]));
+        keyboard([[{ text: '🤖 Já paguei: liberar sozinho', callback_data: 'mp_reg_start' }]]));
     },
 
     caixa: async (ctx, { args, context, message }) => {

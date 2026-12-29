@@ -215,9 +215,22 @@ describe('bots com a API', { skip }, () => {
         assert.ok(calls.length && calls.every((call) => receiverOf(call) === gil.id), command);
         assert.match(link(calls), new RegExp(`\\?start=${step}$`));
       }
-      assert.match(texts(await say(bots.sorteio, chatOf(gil), gil, '/start cadastro')), /nome/i);
+      assert.match(texts(await say(bots.sorteio, chatOf(gil), gil, '/start cadastro')), /ID da transação/i);
       assert.match(texts(await say(bots.sorteio, chatOf(gil), gil, '/start comprovante')), /comprovante/i);
       assert.match(texts(await say(bots.sorteio, group, gil, '/pix')), /chave PIX/i);
+    });
+
+    it('o ID do comprovante colado no privado encontra o PIX', async () => {
+      const lia = person(42, 'Lia');
+      const pixId = `E31872495202612291942${String(run).padStart(11, 'a')}`;
+      assert.match(texts(await say(bots.sorteio, chatOf(lia), lia, pixId)), /Ainda não encontramos/);
+      await pool.query(`INSERT INTO economy.tb_mp_pix_payment (mp_payment_id, status, amount, mp_status, raw_payload) VALUES ($1, 'unmatched', 3, 'approved', $2)`, [`t${run}`, JSON.stringify({ e2e_id: `PIX${pixId}` })]);
+      assert.match(texts(await say(bots.sorteio, chatOf(lia), lia, `ID da transação: ${pixId}`)), /Encontrei o seu PIX de R\$\s?3,00/);
+      assert.equal((await say(bots.sorteio, group, lia, pixId)).length, 0, 'no grupo não responde');
+      const { rows: [saved] } = await pool.query('SELECT status, match_method FROM economy.tb_mp_pix_payment WHERE mp_payment_id = $1', [`t${run}`]);
+      assert.deepEqual(saved, { status: 'awaiting_choice', match_method: 'receipt' });
+      const gil = person(41, 'Gil');
+      assert.match(texts(await say(bots.sorteio, chatOf(gil), gil, pixId)), /já foi usado/);
     });
 
     it('sem poder esconder a resposta, o que é pessoal não aparece para o grupo', async () => {
@@ -230,7 +243,7 @@ describe('bots com a API', { skip }, () => {
 
     it('a dica do cadastro tem um botão que a desliga, e a escolha fica guardada', async () => {
       const dora = person(8, 'Dora');
-      const isTip = (call) => /cadastre seus dados com \/cadastro/.test(textOf(call));
+      const isTip = (call) => /depois de pagar o Clubinho, me envie aqui/.test(textOf(call));
       const interact = async () => {
         // Sem esperar o intervalo entre duas dicas.
         harness.store.delete(`fnbr:once:mp-nudge:sorteio:${dora.id}`);
@@ -241,7 +254,7 @@ describe('bots com a API', { skip }, () => {
       assert.deepEqual(tip.payload.reply_markup.inline_keyboard.flat().map((item) => item.callback_data), ['mp_reg_start', 'mp_tip_off']);
       assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, 'mp_tip_off')), /Não vou mais avisar/);
       assert.deepEqual(await interact(), []);
-      assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, 'mp_tip_on')), /cadastre seus dados/);
+      assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, 'mp_tip_on')), /depois de pagar o Clubinho/);
       assert.equal((await interact()).length, 1);
     });
 

@@ -27,7 +27,7 @@ export function monthsKeyboard({ planId, periods }: ClubUpgrade): InlineKeyboard
 const plansKeyboard = (upgrades: ClubUpgrade[]): InlineKeyboardMarkup =>
   keyboard(upgrades.map(({ planId, planName }) => [button(`⬆️ ${planName}`, `up_plan_${planId}`)]));
 
-const orderKeyboard = keyboard([[button('📝 Cadastro PIX automático', 'mp_reg_start')], [button('✏️ Escolher outro', 'up_list'), button('❌ Cancelar pedido', 'up_cancel')]]);
+const orderKeyboard = keyboard([[button('🤖 Já paguei: informar o PIX', 'mp_reg_start')], [button('✏️ Escolher outro', 'up_list'), button('❌ Cancelar pedido', 'up_cancel')]]);
 
 const orderValues = (order: UpgradeOrder, config: CashConfig) => ({
   plan: esc(order.planName), months: monthsText(order.months), price: formatMoney(order.price), pix_key: config.pixKey ? esc(config.pixKey) : 'fale com um administrador',

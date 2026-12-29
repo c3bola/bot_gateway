@@ -134,7 +134,7 @@ export async function notifyMercadoPagoPix(
   return { delivered: true, supportAlerted };
 }
 
-/** Alerta no grupo de atendimento quando um PIX chega mas não bate com nenhum cadastro (ou dá empate). */
+/** Alerta no grupo de atendimento quando um PIX chega e não se sabe de quem é. */
 export async function notifyMercadoPagoUnmatched(
   guardaoiBot: RunningBot | undefined,
   sorteioBot: RunningBot | undefined,
@@ -153,7 +153,7 @@ export async function notifyMercadoPagoUnmatched(
     + `🆔 <b>Pagamento MP:</b> <code>${esc(payload.mpPaymentId)}</code>\n`
     + (payload.status === 'refunded'
       ? 'Confira a assinatura desta pessoa em Clubinho VIP: ela não é cancelada automaticamente.'
-      : '🏷️ <b>Flag:</b> A definir plano. Resolva no painel, em Clubinho VIP → Pagamentos PIX.');
+      : '🏷️ <b>Flag:</b> A definir plano. A pessoa pode liberar sozinha informando o ID do Pix no bot ou no site; se precisar, resolva no painel, em Clubinho → Pagamentos.');
 
   const supportAlerted = await sendSupportGroupAlert(guardaoiBot, sorteioBot, html);
   return { supportAlerted };

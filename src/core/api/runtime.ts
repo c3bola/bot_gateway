@@ -423,23 +423,20 @@ export class BotRuntime {
     return this.call('PATCH', '/cash/config', { field, value });
   }
 
-  // ---- Mercado Pago (cadastro prévio e escolha de plano PIX) ----
-  async mercadoPagoProfile(telegramUserId: number): Promise<MercadoPagoProfile | null> {
-    return (await this.registrationStatus(telegramUserId)).profile;
+  // ---- Mercado Pago (reconhecimento do PIX e escolha do plano) ----
+  /** As contas já reconhecidas, o cadastro antigo de nome e CPF e se a pessoa ainda aceita a dica. */
+  async registrationStatus(telegramUserId: number): Promise<{ profile: MercadoPagoProfile | null; remindersEnabled: boolean; accounts: string[] }> {
+    const status = await orNull(this.call<{ profile: MercadoPagoProfile | null; remindersEnabled?: boolean; accounts?: string[] }>('GET', `/mercado-pago/profile/${telegramUserId}`));
+    return { profile: status?.profile ?? null, remindersEnabled: status?.remindersEnabled ?? true, accounts: status?.accounts ?? [] };
   }
 
-  /** O cadastro e se a pessoa ainda aceita a dica para fazê-lo. */
-  async registrationStatus(telegramUserId: number): Promise<{ profile: MercadoPagoProfile | null; remindersEnabled: boolean }> {
-    const status = await orNull(this.call<{ profile: MercadoPagoProfile | null; remindersEnabled?: boolean }>('GET', `/mercado-pago/profile/${telegramUserId}`));
-    return { profile: status?.profile ?? null, remindersEnabled: status?.remindersEnabled ?? true };
+  /** O ID do comprovante diz de quem é um PIX que ninguém reconheceu. */
+  claimMercadoPagoPix(user: TelegramUser, pixId: string): Promise<{ amount: number; isSettled: boolean }> {
+    return this.call('POST', '/mercado-pago/claim', { user, pixId });
   }
 
   setRegistrationReminders(user: TelegramUser, isEnabled: boolean): Promise<void> {
     return this.call('PUT', '/mercado-pago/reminders', { user, isEnabled });
-  }
-
-  saveMercadoPagoProfile(input: { user: TelegramUser; fullName: string; cpf: string; email?: string | null }): Promise<MercadoPagoProfile> {
-    return this.call('PUT', '/mercado-pago/profile', input);
   }
 
   deleteMercadoPagoProfile(telegramUserId: number): Promise<{ deleted: boolean }> {
