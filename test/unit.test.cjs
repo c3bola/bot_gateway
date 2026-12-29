@@ -451,3 +451,57 @@ describe('bot em manutenção ou desligado', () => {
     assert.ok(runs > 0);
   });
 });
+
+describe('métricas dos grupos', () => {
+  const load = () => ({ ...require('../dist/bots/guardaoi/metrics.js'), ...require('../dist/core/api/client.js') });
+  const at = (text) => new Date(text);
+  const ana = { id: 7, firstName: 'Ana', lastName: 'Lima', username: 'ana' };
+
+  it('soma por pessoa, grupo, dia e hora de Brasília, e conta à parte o que resiste a flood', async () => {
+    const { GroupMetrics } = load();
+    const sent = [];
+    const metrics = new GroupMetrics({ reportMetrics: async (batch) => { sent.push(batch); } });
+    metrics.message(-1, ana, at('2026-12-02T02:59:50Z')); // 23:59:50 do dia 1
+    metrics.message(-1, ana, at('2026-12-02T02:59:55Z'));
+    metrics.message(-1, ana, at('2026-12-02T03:00:25Z')); // já é dia 2
+    metrics.joined(-1, at('2026-12-02T03:00:30Z'));
+    metrics.left(-1, at('2026-12-02T03:00:40Z'));
+    await metrics.flush();
+    await metrics.flush();
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].groups, [
+      { chatId: -1, day: '2026-12-01', hour: 23, messages: 2, joins: 0, leaves: 0 }, { chatId: -1, day: '2026-12-02', hour: 0, messages: 1, joins: 1, leaves: 1 }]);
+    assert.deepEqual(sent[0].members.map(({ day, messages, spacedMessages, name }) => [day, messages, spacedMessages, name]), [['2026-12-01', 2, 1, 'Ana Lima'], ['2026-12-02', 1, 1, 'Ana Lima']]);
+  });
+
+  it('repete com o mesmo id o lote que falhou e desiste do que a API recusou', async () => {
+    const { GroupMetrics, ApiError } = load();
+    const ids = [];
+    let error = new ApiError('fora do ar', 502, 'x');
+    const metrics = new GroupMetrics({ reportMetrics: async (batch) => { ids.push(batch.batchId); if (error) throw error; } });
+    metrics.message(-1, ana, at('2026-12-02T03:00:00Z'));
+    await assert.rejects(metrics.flush());
+    error = null;
+    await metrics.flush();
+    assert.equal(ids.length, 2);
+    assert.equal(ids[0], ids[1]);
+    error = new ApiError('recusado', 400, 'x');
+    metrics.message(-1, ana, at('2026-12-02T03:01:00Z'));
+    await metrics.flush();
+    error = null;
+    await metrics.flush();
+    assert.equal(ids.length, 3);
+  });
+});
+
+describe('auditoria', () => {
+  it('leva para a API quem mandou a mensagem, e só enquanto ela é tratada', async () => {
+    const { currentActor, registerActor } = require('../dist/core/actor.js');
+    let middleware;
+    registerActor({ use: (handler) => { middleware = handler; } });
+    let seen;
+    await middleware({ from: { id: 42 } }, async () => { await new Promise((resolve) => setImmediate(resolve)); seen = currentActor(); });
+    assert.equal(seen, 42);
+    assert.equal(currentActor(), undefined);
+  });
+});

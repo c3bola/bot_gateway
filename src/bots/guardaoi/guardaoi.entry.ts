@@ -14,6 +14,7 @@ import { answerExtra, extraCommands } from './extras';
 import { filterMessage, scheduleMediaRemoval } from './filters';
 import { groupCommands, registerCommandMenu } from './groups.commands';
 import { moderationCommands, registerModerationButtons } from './moderation.commands';
+import { GroupMetrics } from './metrics';
 import { nightModeCommands } from './nightmode';
 import { isMember } from './permissions';
 import { handleGroupPromotion, handlePrivatePromotion, promotionCommands, registerPromotionButtons } from './promotions';
@@ -55,6 +56,9 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerAdminCallButtons(bot, runtime);
   registerCommandMenu(bot, runtime);
 
+  // Uma cópia pode estar no mesmo grupo: só o original conta, para nada valer em dobro.
+  const metrics = runtime.isCopy ? null : new GroupMetrics(runtime);
+
   bot.on('chat_member', async (ctx) => {
     const { chat, old_chat_member: before, new_chat_member: after } = ctx.chatMember;
     const was = isMember(before.status) && !(before.status === 'restricted' && !before.is_member);
@@ -72,6 +76,9 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
     }
     const group = await runtime.community(chat.id);
     if (!group) return;
+    const at = new Date(ctx.chatMember.date * 1000);
+    if (is) metrics?.joined(chat.id, at);
+    else metrics?.left(chat.id, at);
     if (is) await joinOnce(ctx, runtime, group, after.user);
     else await handleLeave(ctx.telegram, runtime, group, user, after.status === 'kicked');
   });
@@ -98,11 +105,14 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
       return;
     }
     if (message.left_chat_member) return deleteQuietly(ctx.telegram, group.chatId, message.message_id);
-    await handleGroupMessage(ctx, runtime, group, message);
+    await handleGroupMessage(ctx, runtime, group, message, metrics);
   });
 
-  return guardaoiSchedules(bot, runtime);
+  return [...guardaoiSchedules(bot, runtime), ...(metrics ? [metrics.schedule(`métricas de ${runtime.botId}`)] : [])];
 }
+
+const isLogChat = async (runtime: BotRuntime, chatId: number): Promise<boolean> =>
+  (await runtime.channels()).some((channel) => channel.purpose.startsWith('log') && channel.chatId === chatId);
 
 const admitOnce = async (ctx: Context, runtime: BotRuntime, chatId: number, user: User): Promise<void> => {
   if (await once(`join:${runtime.botId}:${chatId}:${user.id}`, 20)) await admitToSupport(ctx.telegram, runtime, chatId, toUser(user));
@@ -120,10 +130,12 @@ async function handlePrivate(ctx: Context, runtime: BotRuntime, message: Incomin
   await relayFromUser(ctx, runtime, message);
 }
 
-async function handleGroupMessage(ctx: Context, runtime: BotRuntime, group: Community, message: IncomingMessage): Promise<void> {
+async function handleGroupMessage(ctx: Context, runtime: BotRuntime, group: Community, message: IncomingMessage, metrics: GroupMetrics | null): Promise<void> {
   // Posts do canal vinculado e administradores anônimos falam em nome de um chat, não de uma pessoa.
   if (!message.from || message.from.id === TELEGRAM_SERVICE_ID || message.from.is_bot || message.sender_chat) return;
   if (await filterMessage(ctx, runtime, group, message)) return;
+  // O que o filtro apagou e os comandos não são conversa; o grupo de logs é da equipe.
+  if (metrics && !message.text?.startsWith('/') && !(await isLogChat(runtime, group.chatId))) metrics.message(group.chatId, toUser(message.from), new Date(message.date * 1000));
   await scheduleMediaRemoval(runtime, group, message);
   await handleGroupPromotion(ctx, runtime, group, message);
   await answerExtra(ctx, runtime, group, message);

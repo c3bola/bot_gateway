@@ -932,6 +932,8 @@ describe('bots com a API', { skip }, () => {
       const refused = await test('fortcards', 'log:erro');
       assert.deepEqual([refused.status, /registrador.*não está nesse grupo/.test(refused.message)], [502, true]);
       assert.equal((await test('fortcards', 'trocas')).status, 409);
+      const audited = await post('/internal/bots/guardaoi/log', { kind: 'auditoria', html: '<b>Alterou o comando</b>' });
+      assert.deepEqual([audited.json(), harness.takeCalls().map(textOf)], [{ delivered: true }, ['<b>Alterou o comando</b>']]);
       await pool.query(`DELETE FROM bot_engine.tb_bot_channel WHERE purpose = 'log'`);
       harness.store.clear();
     });
@@ -1108,6 +1110,31 @@ describe('bots com a API', { skip }, () => {
       await choose('guardaoi', '/mute', false);
       assert.deepEqual(await seen('guardaoi', ana, '/mute'), [ana.id], 'recusa');
       await choose('guardaoi', '/mute', true);
+    });
+  });
+
+  describe('métricas e auditoria', () => {
+    it('conta as conversas, as entradas e as saídas do grupo, sem os comandos', async () => {
+      const chat = { id: group.id - 50, type: 'supergroup', title: `Conversa ${run}` };
+      const carla = person(50, 'Carla');
+      await bots.guardaoi.runtime.registerCommunity({ id: chat.id, type: chat.type, title: chat.title });
+      for (const text of ['oi', 'tudo bem?', `/nada${run}`]) await say(bots.guardaoi, chat, carla, text);
+      const moved = (before, now) => deliver(bots.guardaoi, { update_id: harness.nextMessageId(), chat_member: { chat, from: carla, date: Math.floor(Date.now() / 1000), old_chat_member: { status: before, user: carla }, new_chat_member: { status: now, user: carla } } });
+      await moved('left', 'member');
+      await moved('member', 'left');
+      // Parar as rotinas entrega o que ainda não foi enviado, como no desligamento.
+      await Promise.all(bots.guardaoi.schedules.map((schedule) => schedule.stop()));
+      const members = await pool.query('SELECT messages, spaced_messages AS spaced FROM metrics.tb_member_day WHERE chat_id = $1 AND telegram_user_id = $2', [chat.id, carla.id]);
+      assert.deepEqual(members.rows, [{ messages: 2, spaced: 1 }]);
+      const totals = await pool.query('SELECT SUM(messages)::int AS messages, SUM(joins)::int AS joins, SUM(leaves)::int AS leaves FROM metrics.tb_group_hour WHERE chat_id = $1', [chat.id]);
+      assert.deepEqual(totals.rows, [{ messages: 2, joins: 1, leaves: 1 }]);
+    });
+
+    it('registra quem mudou algo pelos comandos', async () => {
+      await say(bots.guardaoi, group, owner, '/warn teste da auditoria', reply(person(51, 'Alvo')));
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+      const { rows: [event] } = await pool.query(`SELECT summary, target_name AS target, actor_name AS actor, bot_id AS bot FROM audit.tb_event WHERE origin = 'bot' AND area = 'members' ORDER BY id_event DESC LIMIT 1`);
+      assert.deepEqual(event, { summary: 'Aplicou uma punição pelo bot', target: 'Alvo', actor: owner.first_name, bot: 'guardaoi' });
     });
   });
 });

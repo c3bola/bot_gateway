@@ -124,6 +124,12 @@ export interface NewAction {
   type: ActionType; user: TelegramUser; chatId?: number; moderatorId?: number;
   source: 'manual' | 'auto-warn' | 'auto-ban-blacklist' | 'auto-detection' | 'auto-ban-elsewhere' | 'rules' | 'vip-vote'; reason?: string; durationHours?: number;
 }
+/** Contagens de um minuto. Nunca o texto das mensagens. */
+export interface MetricsBatch {
+  batchId: string;
+  groups: { chatId: number; day: string; hour: number; messages: number; joins: number; leaves: number }[];
+  members: { chatId: number; userId: number; name: string; username?: string; day: string; messages: number; spacedMessages: number }[];
+}
 export interface PresenceReport {
   source: 'event' | 'check'; at: string; presence?: 'present' | 'absent'; botStatus?: string | null; rights?: Record<string, boolean>;
   memberCount?: number | null; error?: string | null;

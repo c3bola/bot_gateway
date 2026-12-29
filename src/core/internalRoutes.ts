@@ -19,7 +19,7 @@ import { leaveEverywhere } from './telegram/blockedChats';
 import { notifyFromPanel } from './telegram/clubNotice';
 import { syncAllClub, syncClubGroup, syncClubMember } from './telegram/clubTitle';
 import { messagePerson } from './telegram/message';
-import { editLog, LogEdit, testLog } from './telegram/logs';
+import { editLog, LogEdit, sendLog, testLog } from './telegram/logs';
 import { reconcilePresence } from './telegram/presence';
 
 interface InvalidateBody {
@@ -109,6 +109,13 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.post<{ Params: { botId: string }; Body: { purpose: string } }>('/internal/bots/:botId/log-test', async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot ? testLog(bot.telegraf.telegram, bot.runtime, request.body.purpose, bot.kind) : unavailable(reply, request.params.botId);
+    });
+
+    // Registro da auditoria do painel. A entrega aparece nos logs do bot, como a dos outros assuntos.
+    routes.post<{ Params: { botId: string }; Body: { kind: string; html: string } }>('/internal/bots/:botId/log', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      if (!bot) return unavailable(reply, request.params.botId);
+      return { delivered: await sendLog(bot.telegraf.telegram, bot.runtime, request.body.kind, request.body.html) !== null };
     });
 
     routes.post<{ Params: { botId: string }; Body: LogEdit }>('/internal/bots/:botId/log-edit', async (request, reply) => {

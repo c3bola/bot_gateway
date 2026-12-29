@@ -8,6 +8,7 @@ import { setupLojafortnite } from '../bots/lojafortnite/lojafortnite.entry';
 import { setupLojarl } from '../bots/lojarl/lojarl.entry';
 import { setupSorteio } from '../bots/sorteio/sorteio.entry';
 import { config } from '../config/env';
+import { registerActor } from './actor';
 import { BotRuntime } from './api/runtime';
 import { scheduler } from './ConcurrencyScheduler';
 import { IdempotencyManager } from './IdempotencyManager';
@@ -94,6 +95,7 @@ export class BotRegistry {
     const telegraf = new Telegraf(token, { telegram: { apiRoot: config.TELEGRAM_API_ROOT, webhookReply: false } });
     const runtime = new BotRuntime(id, Boolean(source));
     telegraf.catch((error, ctx) => reportError(telegraf, runtime, error, { updateType: ctx.updateType, chatId: ctx.chat?.id, userId: ctx.from?.id }));
+    registerActor(telegraf);
     registerBlockedChats(telegraf, runtime);
     registerLifecycle(telegraf, runtime);
     const bot: RunningBot = { id, kind, telegraf, runtime, status };

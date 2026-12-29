@@ -2,7 +2,7 @@ import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
   ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubRights, Community, CommunityPatch,
-  Extra, Giveaway, MembershipReport, MemberState, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TitleHolder, TelegramChat, TelegramUser, Ticket,
+  Extra, Giveaway, MembershipReport, MemberState, MetricsBatch, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TitleHolder, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
 const query = (values: Record<string, string | number | undefined>): string => {
@@ -35,6 +35,10 @@ export class BotRuntime {
 
   recordEvent(event: BotEvent): Promise<void> {
     return this.call('POST', '/events', event);
+  }
+
+  reportMetrics(batch: MetricsBatch): Promise<{ accepted: boolean }> {
+    return this.call('POST', '/metrics', batch);
   }
 
   // ---- Presença do bot e das pessoas ----

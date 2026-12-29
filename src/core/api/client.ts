@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { config } from '../../config/env';
+import { currentActor } from '../actor';
 
 /** Falha ao falar com a fnbr-api. `status` é o HTTP da resposta, 502 sem conexão e 504 no tempo limite. */
 export class ApiError extends Error {
@@ -17,6 +18,8 @@ export class ApiError extends Error {
 export async function apiRequest<T>(method: string, path: string, body?: unknown, correlationId: string = crypto.randomUUID(), timeoutMs = config.FNBR_API_TIMEOUT_MS): Promise<T> {
   const headers: Record<string, string> = { 'x-correlation-id': correlationId };
   if (config.FNBR_API_TOKEN) headers.authorization = `Bearer ${config.FNBR_API_TOKEN}`;
+  const actorId = currentActor();
+  if (actorId) headers['x-telegram-actor'] = String(actorId);
   const isForm = body instanceof FormData;
   if (body !== undefined && !isForm) headers['content-type'] = 'application/json';
 

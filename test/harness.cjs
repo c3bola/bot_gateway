@@ -86,12 +86,14 @@ function createBot(id, setup) {
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Bot', username: 'TesteBot' };
   bot.catch((error) => { throw error; });
   const runtime = new BotRuntime(id);
+  require('../dist/core/actor.js').registerActor(bot);
   require('../dist/core/telegram/blockedChats.js').registerBlockedChats(bot, runtime);
   require('../dist/core/telegram/lifecycle.js').registerLifecycle(bot, runtime);
   const { runningBots } = require('../dist/core/running.js');
   runningBots.set(id, { id, kind: id, telegraf: bot, runtime, status: 'online' });
-  for (const schedule of setup(bot, runtime)) void schedule.stop();
-  return { bot, runtime };
+  const schedules = setup(bot, runtime);
+  for (const schedule of schedules) void schedule.stop();
+  return { bot, runtime, schedules };
 }
 
 let updateId = 0;
