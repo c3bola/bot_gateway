@@ -537,3 +537,14 @@ describe('tópicos', () => {
     assert.equal(topicIn({ text: 'Oi', reply_to_message: { text: 'Olá' } }), null);
   });
 });
+
+describe('benefícios do Clubinho', () => {
+  const benefits = { divulgacao: true, acoesPromocionais: true, tagCustomizada: true, bypassSlowMode: true, falarGrupoFechado: true, opinarDecisoes: true, votarBan: true, publicarCombos: true, receberCards: false };
+  const rights = { benefits, group: { limit: 3 }, channel: { limit: 0 }, cardQuota: 0 };
+  it('lista na ordem combinada, com a quantidade do plano, e só o que está ligado', () => {
+    const { benefitLines } = require('../dist/core/telegram/clubNotice.js');
+    assert.deepEqual(benefitLines(rights), ['📢 3 divulgações nos grupos por mês', '🎁 Sorteios especiais', '🏷 Tag personalizada nos grupos', '⚡️ Sem espera no modo lento', '🔓 Falar mesmo com o grupo fechado',
+      '🗳 Opinar em decisões da comunidade', '🔨 Votar em banimentos', '🎨 Publicar combos no Elementário']);
+    assert.deepEqual(benefitLines({ ...rights, group: { limit: 1 }, benefits: { divulgacao: true, votarBan: true } }), ['📢 1 divulgação nos grupos por mês', '🔨 Votar em banimentos']);
+  });
+});

@@ -1,6 +1,6 @@
 import { BotRuntime } from '../../core/api/runtime';
 import { CashConfig, CashMonth, CashReport, ClubPlan, ClubRights } from '../../core/api/types';
-import { clubConfirmation, daysLeft } from '../../core/telegram/clubNotice';
+import { benefitLines, clubConfirmation, daysLeft } from '../../core/telegram/clubNotice';
 import { MAX_TITLE, syncClubMember, titleSummary } from '../../core/telegram/clubTitle';
 import { CommandHandler } from '../../core/telegram/commands';
 import { commonValues, respond, sendResponse } from '../../core/telegram/customCommands';
@@ -35,6 +35,14 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
         upgrade: order ? `⏳ Upgrade para ${esc(order.planName)} esperando o seu PIX de ${formatMoney(order.price)}. Veja em /upgrade.`
           : upgrades.length ? '⬆️ Quer um plano maior? Escolha por quantos meses com /upgrade.' : '',
       });
+    },
+
+    meuplano: async (ctx) => {
+      const rights = await runtime.clubRights(ctx.from!.id);
+      if (!rights) return respond(ctx, runtime, 'meuplano/none');
+      const plan = esc(rights.planName);
+      if (rights.isSuspended) return respond(ctx, runtime, 'meuplano/suspended', { plan });
+      await respond(ctx, runtime, 'meuplano', { plan, expires: rights.expiresAt ? `📆 Válido até ${formatDate(rights.expiresAt)}` : '', benefits: benefitLines(rights).join('\n') });
     },
 
     upgrade: upgradeCommand(runtime),

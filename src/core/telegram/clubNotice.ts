@@ -14,16 +14,18 @@ const INVITE_DAYS = 7;
 export const daysLeft = (date: string): number => Math.round((Date.parse(date) - Date.parse(saoPauloNow().date)) / DAY_MS);
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+/** Os nomes repetem os da API (`BENEFIT_DESCRIPTIONS`), que os sites mostram sem emoji: mude os dois juntos. */
 const BENEFITS: [keyof ClubRights['benefits'], string][] = [
-  ['tagCustomizada', '🏷️ Título próprio nos grupos (/settag)'], ['falarGrupoFechado', '🌙 Falar com o grupo fechado'],
-  ['bypassSlowMode', '⚡ Sem espera no modo lento'], ['acoesPromocionais', '🎁 Ações promocionais do Clubinho'], ['opinarDecisoes', '💡 Opinar nas decisões da comunidade'],
-  ['votarBan', '🗳️ Votar nos banimentos'], ['publicarCombos', '🎨 Publicar combos no site'],
+  ['acoesPromocionais', '🎁 Sorteios especiais'], ['tagCustomizada', '🏷 Tag personalizada nos grupos'], ['bypassSlowMode', '⚡️ Sem espera no modo lento'],
+  ['falarGrupoFechado', '🔓 Falar mesmo com o grupo fechado'], ['opinarDecisoes', '🗳 Opinar em decisões da comunidade'], ['votarBan', '🔨 Votar em banimentos'],
+  ['publicarCombos', '🎨 Publicar combos no Elementário'],
 ];
 
-const benefitLines = ({ benefits, group, channel, cardQuota }: ClubRights): string[] => [
+/** O que o plano da pessoa dá, uma linha por benefício. */
+export const benefitLines = ({ benefits, group, channel, cardQuota }: Pick<ClubRights, 'benefits' | 'group' | 'channel' | 'cardQuota'>): string[] => [
+  ...(benefits.divulgacao && group.limit ? [`📢 ${plural(group.limit, 'divulgação', 'divulgações')} nos grupos por mês`] : []),
+  ...(benefits.divulgacao && channel.limit ? [`📰 ${plural(channel.limit, 'divulgação', 'divulgações')} no canal de notícias por mês`] : []),
   ...BENEFITS.filter(([key]) => benefits[key]).map(([, label]) => label),
-  ...(benefits.divulgacao && group.limit ? [`📣 ${plural(group.limit, 'divulgação', 'divulgações')} nos grupos por ciclo`] : []),
-  ...(benefits.divulgacao && channel.limit ? [`📰 ${plural(channel.limit, 'divulgação', 'divulgações')} no canal de notícias por ciclo`] : []),
   ...(cardQuota ? [`🃏 ${plural(cardQuota, 'skin', 'skins')} do Clube por mês no FortCards`] : []),
 ];
 
