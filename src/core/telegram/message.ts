@@ -94,7 +94,9 @@ export const isPrivateChat = (ctx: Context): boolean => ctx.chat?.type === 'priv
 export async function editHtml(ctx: Context, html: string, markup?: InlineKeyboardMarkup): Promise<void> {
   const extra = { parse_mode: 'HTML' as const, link_preview_options: { is_disabled: true }, reply_markup: markup };
   const ephemeralId = ephemeralIdOf(ctx);
-  await (ephemeralId ? editEphemeralText(ctx, ephemeralId, html, extra) : ctx.editMessageText(html, extra)).catch((error: unknown) => {
+  // Um comando com imagem no painel responde com foto: aí o texto é a legenda.
+  const isPhoto = Boolean((ctx.callbackQuery?.message as IncomingMessage | undefined)?.photo);
+  await (ephemeralId ? editEphemeralText(ctx, ephemeralId, html, extra, isPhoto) : isPhoto ? ctx.editMessageCaption(html, extra) : ctx.editMessageText(html, extra)).catch((error: unknown) => {
     if (!isNotModified(error)) throw error;
   });
 }

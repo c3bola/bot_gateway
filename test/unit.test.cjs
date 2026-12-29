@@ -505,3 +505,34 @@ describe('auditoria', () => {
     assert.equal(currentActor(), undefined);
   });
 });
+
+describe('upgrade do Clubinho', () => {
+  const load = () => require('../dist/bots/sorteio/club.upgrade.js');
+  const upgrade = (count) => ({ planId: 7, planName: 'Elite', periods: Array.from({ length: count }, (_, index) => ({ months: index + 1, price: 5 * (index + 1) })) });
+
+  it('oferece os meses dois a dois e nunca esconde o total', () => {
+    const rows = load().monthsKeyboard(upgrade(3)).inline_keyboard;
+    assert.deepEqual(rows.map((row) => row.map((item) => item.callback_data)), [['up_months_7_1', 'up_months_7_2'], ['up_months_7_3'], ['up_list']]);
+    const many = load().monthsKeyboard(upgrade(24)).inline_keyboard.flat();
+    assert.equal(many.length, 13);
+    assert.equal(many.at(-2).callback_data, 'up_months_7_24');
+  });
+
+  it('só mostra a ordem dos planos quando há mais de um', () => {
+    const { scheduleText } = load();
+    assert.equal(scheduleText([{ planName: 'Elite', until: '2027-02-28' }]), '');
+    assert.match(scheduleText([{ planName: 'Elite', until: '2027-02-28' }, { planName: 'A & B', until: '2027-05-31' }]), /Elite até 28\/02\/2027, depois A &amp; B até 31\/05\/2027/);
+  });
+});
+
+describe('tópicos', () => {
+  it('reconhece o nome atual e o original de um tópico', () => {
+    const { topicIn } = require('../dist/core/telegram/topics.js');
+    const inside = { reply_to_message: { forum_topic_created: { name: 'Logs' } } };
+    assert.deepEqual(topicIn({ forum_topic_created: { name: 'Logs' } }), { name: 'Logs', isClosed: false });
+    assert.deepEqual(topicIn({ ...inside, text: 'Oi' }), { name: 'Logs', isOriginal: true });
+    assert.deepEqual(topicIn({ ...inside, forum_topic_closed: {} }), { name: 'Logs', isClosed: true, isOriginal: true });
+    assert.deepEqual(topicIn({ ...inside, forum_topic_edited: { name: 'Registros' } }), { name: 'Registros' });
+    assert.equal(topicIn({ text: 'Oi', reply_to_message: { text: 'Olá' } }), null);
+  });
+});

@@ -181,6 +181,8 @@ export interface ClubRights {
   group: QuotaBalance; channel: QuotaBalance; isSuspended: boolean;
   /** Skins do Clube por mês no FortCards. Zero sem o benefício `receberCards`. */
   cardQuota: number;
+  /** Planos em ordem, quando a assinatura tem mais de um. */
+  schedule?: { planName: string; until: string }[];
 }
 export interface ClubPlan { id: number; name: string; isDefault: boolean; monthlyPrice: number | null; groupQuota: number; channelQuota: number; cardQuota: number; cycleDays: number; benefits: ClubRights['benefits'] }
 export interface Promotion {
@@ -205,8 +207,10 @@ export interface Payment {
 export interface MercadoPagoProfile {
   userId: string; fullName: string; cpfMasked: string; email: string | null; updatedAt: string;
 }
-/** Plano mais caro para os dias que faltam: a validade não muda. */
-export interface ClubUpgrade { planId: number; planName: string; monthlyPrice: number; price: number; days: number; endDate: string }
+export interface UpgradePeriod { months: number; days: number; price: number; endDate: string }
+/** Plano mais caro nos meses já pagos: a validade não muda. Os campos de fora são os do período mais longo. */
+export interface ClubUpgrade extends UpgradePeriod { planId: number; planName: string; monthlyPrice: number; periods: UpgradePeriod[] }
+export interface UpgradeOrder { id: string; planId: number; planName: string; months: number; price: number; expiresAt: string }
 export interface MercadoPagoMonthOption { months: number; totalPrice: number }
 export interface MercadoPagoPlanOption {
   planId: number; planCode: string; planName: string; monthlyPrice: number; maxMonths: number;

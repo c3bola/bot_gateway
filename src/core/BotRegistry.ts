@@ -16,6 +16,7 @@ import { sameSecret } from './internalAuth';
 import { onlyWhile, Schedule } from './jobs/schedule';
 import { ActiveBot, botRepository } from './repositories/BotRepository';
 import { BotKind, BotRuntimeStatus, runningBots, RunningBot } from './running';
+import { registerTopics } from './telegram/topics';
 import { registerBlockedChats } from './telegram/blockedChats';
 import { registerLifecycle } from './telegram/lifecycle';
 import { reportError } from './telegram/logs';
@@ -97,6 +98,7 @@ export class BotRegistry {
     telegraf.catch((error, ctx) => reportError(telegraf, runtime, error, { updateType: ctx.updateType, chatId: ctx.chat?.id, userId: ctx.from?.id }));
     registerActor(telegraf);
     registerBlockedChats(telegraf, runtime);
+    registerTopics(telegraf, runtime);
     registerLifecycle(telegraf, runtime);
     const bot: RunningBot = { id, kind, telegraf, runtime, status };
     registerUnavailable(telegraf, runtime, () => bot.status);

@@ -8,6 +8,7 @@ import { registerAction } from '../../core/telegram/commands';
 import { esc, formatDate, formatMoney, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, editHtml, keyboard, sendExtra, sendPrivate, sleep, toUser, withRetry } from '../../core/telegram/message';
+import { monthsText } from './club.upgrade';
 import { announceTicket, supportDestinations } from '../guardaoi/support';
 
 const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -48,9 +49,9 @@ function buildPlanMessage(plan: MercadoPagoPlanOption, amountPaid: number): stri
 }
 
 function buildUpgradeMessage(upgrades: ClubUpgrade[]): string {
-  return `⬆️ <b>Upgrade de plano</b>\n\nEste pagamento também serve para mudar de plano pelos ${upgrades[0].days} dias que faltam da sua assinatura. A validade continua ${formatDate(upgrades[0].endDate)}.\n\n`
-    + upgrades.map((item) => `• <b>${esc(item.planName)}</b>: ${formatMoney(item.price)}`).join('\n')
-    + '\n\n⚠️ O valor inteiro do pagamento é usado no upgrade.';
+  return `⬆️ <b>Upgrade de plano</b>\n\nEste pagamento também serve para mudar de plano nos meses que você já pagou. A validade da assinatura não muda.\n\n`
+    + upgrades.map((item) => `• <b>${esc(item.planName)}</b> por ${monthsText(item.months)}, até ${formatDate(item.endDate)}: ${formatMoney(item.price)}`).join('\n')
+    + '\n\n⚠️ O valor inteiro do pagamento é usado no upgrade. Estes são os meses que ele cobre.';
 }
 
 function buildPlanButtons(paymentRecordId: string, plan: MercadoPagoPlanOption) {
@@ -125,7 +126,7 @@ export async function notifyMercadoPagoPix(
   if (upgrades.length) {
     await sleep(120);
     await sendPrivate(sorteioBot.telegraf.telegram, payload.user.telegramId, buildUpgradeMessage(upgrades), keyboard([
-      ...upgrades.map((item) => [button(`⬆️ Mudar para ${item.planName} (${formatMoney(item.price)})`, `mp_up_${payload.paymentRecordId}_${item.planId}`)]),
+      ...upgrades.map((item) => [button(`⬆️ ${item.planName} por ${monthsText(item.months)} (${formatMoney(item.price)})`, `mp_up_${payload.paymentRecordId}_${item.planId}_${item.months}`)]),
       [button('👤 Falar com adm', `mp_adm_${payload.paymentRecordId}`)],
     ]));
   }
@@ -197,10 +198,10 @@ export function registerMercadoPagoPaymentButtons(bot: Telegraf, runtime: BotRun
     );
   });
 
-  // Upgrade: troca o plano pelos dias que faltam, sem mudar a validade
-  registerAction(bot, runtime, new RegExp(`^mp_up_(${UUID_PATTERN})_(\\d+)$`, 'i'), 'community', async (ctx, [, paymentId, planIdRaw]) => {
+  // Upgrade: troca o plano pelos meses escolhidos, sem mudar a validade. Os botões antigos não têm os meses e valem para tudo o que falta.
+  registerAction(bot, runtime, new RegExp(`^mp_up_(${UUID_PATTERN})_(\\d+)(?:_(\\d+))?$`, 'i'), 'community', async (ctx, [, paymentId, planIdRaw, monthsRaw]) => {
     const user = toUser(ctx.from!);
-    const result = await runtime.upgradeWithMercadoPago(paymentId, user.id, Number(planIdRaw));
+    const result = await runtime.upgradeWithMercadoPago(paymentId, user.id, Number(planIdRaw), monthsRaw ? Number(monthsRaw) : undefined);
     await syncClubMember(user.id).catch(() => null);
     const notice = await clubConfirmation(runtime, user.id, ['🤖 <b>Registro:</b> Automático (Mercado Pago)']).catch(() => null);
     await editHtml(ctx, notice?.html ?? `⬆️ <b>Upgrade feito!</b>\n\n📦 <b>Plano:</b> ${esc(result.planName)}\n📆 <b>Válida até:</b> ${formatDate(result.endDate)}\n💰 <b>Valor pago:</b> ${formatMoney(result.amount)}`, notice?.markup);

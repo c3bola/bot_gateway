@@ -77,5 +77,5 @@ export function ephemeralIdOf(ctx: Context): number | undefined {
   return (ctx.callbackQuery?.message as { ephemeral_message_id?: number } | undefined)?.ephemeral_message_id;
 }
 
-export const editEphemeralText = (ctx: Context, ephemeralId: number, text: string, extra: object): Promise<unknown> =>
-  callTelegram(ctx.telegram, 'editEphemeralMessageText', { chat_id: ctx.chat!.id, receiver_user_id: ctx.from!.id, ephemeral_message_id: ephemeralId, text, ...extra });
+export const editEphemeralText = (ctx: Context, ephemeralId: number, text: string, extra: object, isCaption = false): Promise<unknown> =>
+  callTelegram(ctx.telegram, isCaption ? 'editEphemeralMessageCaption' : 'editEphemeralMessageText', { chat_id: ctx.chat!.id, receiver_user_id: ctx.from!.id, ephemeral_message_id: ephemeralId, [isCaption ? 'caption' : 'text']: text, ...extra });

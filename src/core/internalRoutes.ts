@@ -21,6 +21,7 @@ import { syncAllClub, syncClubGroup, syncClubMember } from './telegram/clubTitle
 import { messagePerson } from './telegram/message';
 import { editLog, LogEdit, sendLog, testLog } from './telegram/logs';
 import { reconcilePresence } from './telegram/presence';
+import { createTopic } from './telegram/topics';
 
 interface InvalidateBody {
   botId?: string;
@@ -68,6 +69,11 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.post<{ Params: { botId: string }; Body: { chatId?: number } }>('/internal/bots/:botId/presence', async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot ? reconcilePresence(bot.telegraf.telegram, bot.runtime, request.body?.chatId) : unavailable(reply, request.params.botId);
+    });
+
+    routes.post<{ Params: { botId: string }; Body: { chatId: number; name: string } }>('/internal/bots/:botId/topics', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      return bot ? createTopic(bot.telegraf.telegram, request.body.chatId, request.body.name) : unavailable(reply, request.params.botId);
     });
 
     // Grupo ou canal bloqueado no painel: nenhum bot fica nele.

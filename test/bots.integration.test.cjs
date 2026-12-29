@@ -126,6 +126,29 @@ describe('bots com a API', { skip }, () => {
       assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/settag um título comprido demais')), /muito longa/);
     });
 
+    it('no /upgrade a pessoa escolhe plano e meses, confirma o valor e recebe o Pix', async () => {
+      const leo = person(97, 'Leo');
+      const elite = `id_plan_version = (SELECT v.id_plan_version FROM economy.tb_club_plan_version v JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan WHERE p.code = 'elite' ORDER BY v.version DESC LIMIT 1)`;
+      const { rows: [{ price }] } = await pool.query(`SELECT monthly_price AS price FROM economy.tb_club_plan_version WHERE ${elite}`);
+      await pool.query(`UPDATE economy.tb_club_plan_version SET monthly_price = 10 WHERE ${elite}`);
+      await bots.sorteio.runtime.registerPayment({ user: { id: leo.id, firstName: 'Leo' }, requestedBy: owner.id, months: 3, amount: 9, receiptFileId: `u${run}`, receiptUniqueId: `u${run}` });
+      const chat = chatOf(leo);
+      const buttonsOf = (calls) => calls.flatMap(({ payload }) => payload.reply_markup?.inline_keyboard?.flat() ?? []);
+      const press = async (calls, pattern) => tap(bots.sorteio, chat, leo, buttonsOf(calls).find(({ text }) => pattern.test(text)).callback_data);
+      const months = await press(await say(bots.sorteio, chat, leo, '/upgrade'), /Elite/);
+      assert.deepEqual(buttonsOf(months).slice(0, 3).map(({ text }) => text.replace(/\s/g, ' ')), ['1 mês · R$ 7,00', '2 meses · R$ 14,00', '3 meses · R$ 21,00']);
+      const confirm = await press(months, /^2 meses/);
+      assert.match(texts(confirm), /14,00[\s\S]*continuam no plano de antes/);
+      assert.equal((await bots.sorteio.runtime.clubUpgrades(leo.id)).order, null, 'nada é pedido antes da confirmação');
+      assert.match(texts(await press(confirm, /Confirmar/)), /Falta só o PIX[\s\S]*2 meses[\s\S]*14,00/);
+      assert.match(texts(await say(bots.sorteio, chat, leo, '/assinatura')), /esperando o seu PIX/);
+      const order = await say(bots.sorteio, chat, leo, '/upgrade');
+      assert.match(texts(order), /Falta só o PIX/);
+      assert.match(texts(await press(order, /Cancelar/)), /cancelado/);
+      assert.equal((await bots.sorteio.runtime.clubUpgrades(leo.id)).order, null);
+      await pool.query(`UPDATE economy.tb_club_plan_version SET monthly_price = $1 WHERE ${elite}`, [price]);
+    });
+
     it('avisa do vencimento e retira o acesso de quem venceu, uma única vez', async () => {
       const { runDailySubscriptions } = require('../dist/bots/sorteio/sorteio.entry.js');
       const setEnd = (days) => pool.query(

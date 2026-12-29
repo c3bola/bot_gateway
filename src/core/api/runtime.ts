@@ -1,7 +1,7 @@
 import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
-  ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubUpgrade, ClubRights, Community, CommunityPatch,
+  ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubUpgrade, UpgradeOrder, ClubRights, Community, CommunityPatch,
   Extra, Giveaway, MembershipReport, MemberState, MetricsBatch, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TitleHolder, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
@@ -126,6 +126,11 @@ export class BotRuntime {
 
   saveChannel(purpose: string, chatId: number, threadId?: number): Promise<Channel> {
     return this.change('channels', 'PUT', `/channels/${encodeURIComponent(purpose)}`, { chatId, threadId: threadId ?? null });
+  }
+
+  /** Tópico que o bot viu num grupo, para o painel oferecê-lo como destino. */
+  seenTopic(topic: { chatId: number; threadId: number; name: string; isClosed?: boolean; isOriginal?: boolean }): Promise<void> {
+    return this.call('PUT', '/topics', topic);
   }
 
   /** Com `chatId`, só os comandos liberados naquele grupo. */
@@ -320,9 +325,18 @@ export class BotRuntime {
     return (await orNull(this.call<{ rights: ClubRights | null }>('GET', `/club/rights/${telegramUserId}`)))?.rights ?? null;
   }
 
-  /** Planos maiores e quanto custa mudar hoje. Vazio para quem não assina. */
-  async clubUpgrades(telegramUserId: number): Promise<ClubUpgrade[]> {
-    return (await orNull(this.call<{ upgrades: ClubUpgrade[] }>('GET', `/club/upgrades/${telegramUserId}`)))?.upgrades ?? [];
+  /** Planos maiores, quanto custa cada quantidade de meses e o pedido que espera o Pix. Vazio para quem não assina. */
+  async clubUpgrades(telegramUserId: number): Promise<{ upgrades: ClubUpgrade[]; order: UpgradeOrder | null }> {
+    return await orNull(this.call<{ upgrades: ClubUpgrade[]; order: UpgradeOrder | null }>('GET', `/club/upgrades/${telegramUserId}`)) ?? { upgrades: [], order: null };
+  }
+
+  /** Trava o valor por alguns dias; o Pix nesse valor confirma o upgrade sozinho. */
+  orderClubUpgrade(telegramUserId: number, planId: number, months: number): Promise<UpgradeOrder> {
+    return this.call('POST', `/club/upgrades/${telegramUserId}`, { planId, months });
+  }
+
+  cancelClubUpgrade(telegramUserId: number): Promise<{ cancelled: boolean }> {
+    return this.call('DELETE', `/club/upgrades/${telegramUserId}`);
   }
 
   // ---- Divulgações ----
@@ -436,8 +450,8 @@ export class BotRuntime {
     return this.call('POST', `/mercado-pago/payments/${encodeURIComponent(paymentId)}/choose`, { telegramUserId, planId, months });
   }
 
-  upgradeWithMercadoPago(paymentId: string, telegramUserId: number, planId: number): Promise<MercadoPagoChooseResult> {
-    return this.call('POST', `/mercado-pago/payments/${encodeURIComponent(paymentId)}/upgrade`, { telegramUserId, planId });
+  upgradeWithMercadoPago(paymentId: string, telegramUserId: number, planId: number, months?: number): Promise<MercadoPagoChooseResult> {
+    return this.call('POST', `/mercado-pago/payments/${encodeURIComponent(paymentId)}/upgrade`, { telegramUserId, planId, months });
   }
 
   requestMercadoPagoSupport(paymentId: string, telegramUserId: number): Promise<MercadoPagoSupportResult> {

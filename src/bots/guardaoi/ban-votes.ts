@@ -34,6 +34,7 @@ async function votingTopic(telegram: Telegram, runtime: BotRuntime): Promise<Cha
   const club = (await runtime.communities()).find((group) => group.isVip && group.type !== 'channel');
   if (!club) return null;
   const topic = club.isForum ? await withRetry(() => telegram.createForumTopic(club.chatId, TOPIC_NAME)) : null;
+  if (topic) await runtime.seenTopic({ chatId: club.chatId, threadId: topic.message_thread_id, name: TOPIC_NAME }).catch(() => undefined);
   return runtime.saveChannel(TOPIC, club.chatId, topic?.message_thread_id);
 }
 

@@ -10,6 +10,7 @@ import { sendLog } from '../../core/telegram/logs';
 import { messageOf, replyHtml, sendPrivate, sleep } from '../../core/telegram/message';
 import { revokeSubscription } from './club.access';
 import { clubCommands } from './club.commands';
+import { registerUpgradeButtons } from './club.upgrade';
 import { generalCommands } from './general.commands';
 import { giveawayCommands, registerGiveawayButtons } from './giveaway.commands';
 import { registerMercadoPagoPaymentButtons } from './mp.payments';
@@ -31,6 +32,7 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerGiveawayButtons(bot, runtime);
   registerMercadoPagoRegistrationButtons(bot, runtime);
   registerMercadoPagoPaymentButtons(bot, runtime);
+  registerUpgradeButtons(bot, runtime);
   registerReminderButtons(bot, runtime);
 
   bot.on('message', async (ctx) => {
