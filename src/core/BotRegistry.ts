@@ -12,13 +12,14 @@ import { BotRuntime } from './api/runtime';
 import { scheduler } from './ConcurrencyScheduler';
 import { IdempotencyManager } from './IdempotencyManager';
 import { sameSecret } from './internalAuth';
-import { Schedule } from './jobs/schedule';
+import { onlyWhile, Schedule } from './jobs/schedule';
 import { ActiveBot, botRepository } from './repositories/BotRepository';
 import { BotKind, BotRuntimeStatus, runningBots, RunningBot } from './running';
 import { registerBlockedChats } from './telegram/blockedChats';
 import { registerLifecycle } from './telegram/lifecycle';
 import { reportError } from './telegram/logs';
 import { presenceSchedules } from './telegram/presence';
+import { registerUnavailable } from './telegram/unavailable';
 import { registerWebhook } from './telegram/webhook';
 
 const KIND_BY_CATEGORY: Record<string, BotKind> = { 'Engajamento': 'fortme', 'Moderação': 'guardaoi', 'Sorteios': 'sorteio', 'Coleção de Cards': 'fortcards', 'Loja Rocket League': 'lojarl', 'Loja Fortnite': 'lojafortnite' };
@@ -30,7 +31,7 @@ const kindOf = ({ id_bot, category, fk_id_source_bot }: ActiveBot): BotKind | un
 
 export class BotRegistry {
   private readonly bots = runningBots;
-  private readonly schedules: Schedule[] = [];
+  private readonly schedules = new Map<string, Schedule[]>();
 
   get(botId: string): RunningBot | undefined {
     return this.bots.get(botId);
@@ -58,8 +59,11 @@ export class BotRegistry {
     const kind = record && kindOf(record);
     if (!record || !kind) throw new Error('Este bot não tem implementação no gateway.');
     await registerWebhook(id, record.bot_token);
-    if (this.bots.has(id)) this.setStatus(id, 'online');
-    else this.add(record, kind);
+    const current = this.bots.get(id);
+    if (current && current.status !== 'offline' && current.telegraf.telegram.token === record.bot_token) return this.setStatus(id, 'online');
+    // Estava desligado ou trocou de token: começa do zero, com as rotinas e a conferência dos grupos.
+    await Promise.all((this.schedules.get(id) ?? []).map((schedule) => schedule.stop()));
+    this.add({ ...record, status: 'online' }, kind);
   }
 
   setStatus(botId: string, status: BotRuntimeStatus): void {
@@ -83,19 +87,22 @@ export class BotRegistry {
   }
 
   async stop(): Promise<void> {
-    await Promise.all(this.schedules.map((schedule) => schedule.stop()));
+    await Promise.all([...this.schedules.values()].flat().map((schedule) => schedule.stop()));
   }
 
-  private add({ id_bot: id, bot_token: token, fk_id_source_bot: source }: ActiveBot, kind: BotKind): void {
+  private add({ id_bot: id, bot_token: token, fk_id_source_bot: source, status }: ActiveBot, kind: BotKind): void {
     const telegraf = new Telegraf(token, { telegram: { apiRoot: config.TELEGRAM_API_ROOT, webhookReply: false } });
     const runtime = new BotRuntime(id, Boolean(source));
     telegraf.catch((error, ctx) => reportError(telegraf, runtime, error, { updateType: ctx.updateType, chatId: ctx.chat?.id, userId: ctx.from?.id }));
     registerBlockedChats(telegraf, runtime);
     registerLifecycle(telegraf, runtime);
-    this.schedules.push(...SETUP[kind](telegraf, runtime), ...presenceSchedules(telegraf.telegram, runtime));
-    this.bots.set(id, { id, kind, telegraf, runtime, status: 'online' });
+    const bot: RunningBot = { id, kind, telegraf, runtime, status };
+    registerUnavailable(telegraf, runtime, () => bot.status);
+    // Desligado, o bot só avisa: não publica, não confere grupos nem executa rotinas.
+    this.schedules.set(id, onlyWhile(() => bot.status !== 'offline', () => [...SETUP[kind](telegraf, runtime), ...presenceSchedules(telegraf.telegram, runtime)]));
+    this.bots.set(id, bot);
 
-    console.log(`[BotRegistry] /webhook/${id} ativo (${kind}).`);
+    console.log(`[BotRegistry] /webhook/${id} ativo (${kind}, ${status}).`);
   }
 
   /** Uma rota só para todos os bots: os que entram depois da inicialização também são atendidos. */
@@ -108,7 +115,6 @@ export class BotRegistry {
       const bot = this.bots.get(request.params.botId);
       if (!bot) return reply.status(404).send({ ok: false });
       const { id, telegraf } = bot;
-      if (bot.status === 'offline') return { ok: true, note: 'bot_offline' };
       const update = request.body;
       if (!scheduler.hasCapacity(id)) {
         console.warn(`[BotRegistry] Sobrecarga: fila cheia para ${id}, pedindo retry ao Telegram.`);

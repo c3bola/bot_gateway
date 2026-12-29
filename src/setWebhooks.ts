@@ -34,12 +34,13 @@ async function updateEnvFiles(): Promise<void> {
 
 /** Registra no Telegram o endereço de cada bot ativo e atualiza os tokens repetidos nos .env. Uso: `npm run webhooks:set`. */
 async function main(): Promise<void> {
-  for (const { id_bot, bot_token } of await botRepository.getActiveBots()) {
+  for (const { id_bot, bot_token, status } of await botRepository.getActiveBots()) {
     try {
       console.log(`✅ ${id_bot}: ${await registerWebhook(id_bot, bot_token)}`);
     } catch (error) {
-      console.error(`❌ ${id_bot}: ${error instanceof Error ? error.message : error}`);
-      process.exitCode = 1;
+      console.error(`❌ ${id_bot} (${status}): ${error instanceof Error ? error.message : error}`);
+      // Um bot parado pode ter um token antigo: só avisa, sem dar o deploy como falho.
+      if (status !== 'offline') process.exitCode = 1;
     }
   }
   await updateEnvFiles();

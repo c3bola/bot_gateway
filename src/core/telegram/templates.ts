@@ -43,7 +43,7 @@ export function renderTemplate(template: string, values: Record<string, string |
 
 const MAX_CAPTION = 1024;
 
-const stripTags = (html: string): string => html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+export const stripTags = (html: string): string => html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
 export interface TemplateContent { html: string; buttons?: InlineKeyboardButton[][]; media?: { type: MediaType; fileId: string | InputFile } | null }
 

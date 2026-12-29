@@ -378,3 +378,76 @@ it('the tokens changed in the database reach the .env, and nothing else in it ch
   assert.deepEqual(result, { updated: ['TELEGRAM_BOT_TOKEN'], unknown: ['ELEMENTARIO_BOT_TOKEN'], rejected: ['LOGGER_BOT_TOKEN'] });
   assert.equal(readFileSync(file, 'utf8'), before.replace('"111:old"', () => '"111:new$&-_"'));
 });
+
+describe('bot em manutenção ou desligado', () => {
+  const http = require('node:http');
+  const user = { id: 77, is_bot: false, first_name: 'Ana' };
+  const home = { id: 77, type: 'private', first_name: 'Ana' };
+  const group = { id: -1007, type: 'supergroup', title: 'Grupo' };
+  let api; let bot; let status; let answer; let reason; let passed;
+
+  before(async () => {
+    const { config } = require('../dist/config/env.js');
+    api = http.createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => { body += chunk; }).on('end', () => {
+        const { command } = JSON.parse(body || '{}');
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ userStatus: 'active', isEnabled: !answer, unavailableMessage: answer, command: command ? { trigger: `/${command}`, reason } : null }));
+      });
+    }).listen(0, '127.0.0.1');
+    await new Promise((resolve) => api.once('listening', resolve));
+    config.FNBR_API_BASE_URL = `http://127.0.0.1:${api.address().port}/api/v1`;
+    const { registerUnavailable } = require('../dist/core/telegram/unavailable.js');
+    ({ bot } = harness.createBot('parado', (telegraf, runtime) => {
+      registerUnavailable(telegraf, runtime, () => status);
+      telegraf.use(() => { passed += 1; });
+      return [];
+    }));
+  });
+  after(() => { require('../dist/config/env.js').config.FNBR_API_BASE_URL = 'http://127.0.0.1:9/api/v1'; api.closeAllConnections(); return new Promise((resolve) => api.close(resolve)); });
+  beforeEach(() => { [status, answer, reason, passed] = ['offline', '<b>Volto</b> &amp; já', 'ok', 0]; harness.store.set('fnbr:runtime:v1:parado:blocked', '[]'); });
+  const handle = async (update) => { await bot.handleUpdate(update); return harness.takeCalls().filter(({ method }) => method !== 'getMe'); };
+
+  it('desligado, responde a mensagem configurada no privado, uma vez a cada 20 segundos', async () => {
+    const calls = await handle(harness.message(home, user, { text: '/start' }));
+    assert.deepEqual([calls.length, calls[0].method, calls[0].payload.text], [1, 'sendMessage', '<b>Volto</b> &amp; já']);
+    assert.deepEqual(await handle(harness.message(home, user, { text: 'oi' })), []);
+    assert.equal(passed, 0);
+  });
+
+  it('num grupo, responde só ao próprio comando e só para quem pediu', async () => {
+    assert.deepEqual(await handle(harness.message(group, user, { text: 'bom dia' })), []);
+    reason = 'not_addressed';
+    assert.deepEqual(await handle(harness.message(group, user, { text: '/ajuda' })), []);
+    reason = 'ok';
+    const [call] = await handle(harness.message(group, user, { text: '/card' }));
+    assert.equal(call.payload.ephemeral_message_parameters.receiver_user_id, 77);
+  });
+
+  it('num botão, responde no aviso do Telegram, sem as tags', async () => {
+    const [call] = await handle(harness.click(home, user, 'x'));
+    assert.deepEqual([call.method, call.payload.text], ['answerCallbackQuery', 'Volto & já']);
+  });
+
+  it('em manutenção, quem administra continua usando e a moderação segue', async () => {
+    status = 'maintenance';
+    await handle(harness.message(group, user, { text: 'bom dia' }));
+    assert.equal(passed, 1);
+    answer = null;
+    assert.deepEqual(await handle(harness.message(home, user, { text: '/start' })), []);
+    assert.equal(passed, 2);
+  });
+
+  it('desligado, as rotinas param e voltam quando ele é ligado', async () => {
+    const { every, onlyWhile } = require('../dist/core/jobs/schedule.js');
+    let runs = 0; let on = false;
+    const schedule = onlyWhile(() => on, () => every(0.02, 'teste', async () => { runs += 1; }));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(runs, 0);
+    on = true;
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await schedule.stop();
+    assert.ok(runs > 0);
+  });
+});

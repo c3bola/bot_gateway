@@ -66,6 +66,8 @@ export interface BotContext {
   isEnabled: boolean;
   role: BotRole | null;
   isSubscriber: boolean;
+  /** O que responder quando o status do bot impede esta pessoa de usá-lo. Uma API anterior não envia. */
+  unavailableMessage?: string | null;
   command: CommandAccess | null;
 }
 

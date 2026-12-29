@@ -1,13 +1,27 @@
 export interface Schedule { stop: () => Promise<void> }
 
+let currentCondition = (): boolean => true;
+
+/** As rotinas criadas dentro de `create` só trabalham enquanto `isActive` for verdadeiro. */
+export function onlyWhile<T>(isActive: () => boolean, create: () => T): T {
+  const previous = currentCondition;
+  currentCondition = isActive;
+  try {
+    return create();
+  } finally {
+    currentCondition = previous;
+  }
+}
+
 /** Repete a tarefa no intervalo, sem sobrepor execuções; `firstAfter` adianta a primeira. `stop` espera a execução atual terminar. */
 export function every(seconds: number, name: string, task: () => Promise<unknown>, firstAfter = seconds): Schedule {
+  const isActive = currentCondition;
   let timer: NodeJS.Timeout;
   let stopped = false;
   let running: Promise<void> = Promise.resolve();
   const run = async () => {
     try {
-      await task();
+      if (isActive()) await task();
     } catch (error) {
       console.error(`[Rotina] Falha em ${name}:`, error instanceof Error ? error.message : error);
     }
