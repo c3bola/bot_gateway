@@ -112,7 +112,7 @@ export interface BotAdmin { id: number; user: Person; role: BotRole; groupId: st
 export interface Channel { purpose: string; chatId: number; threadId: number | null }
 
 /** Comando cadastrado, como a ajuda dos bots o apresenta. */
-export interface BotCommand { id: number; moduleId: number; commandTrigger: string; description: string | null; accessLevel: 'community' | 'club' | 'admin'; isActive: boolean }
+export interface BotCommand { id: number; moduleId: number; moduleName?: string; commandTrigger: string; description: string | null; accessLevel: 'community' | 'club' | 'admin'; isActive: boolean }
 
 export type ActionType = 'ban' | 'mute' | 'warn';
 export interface ActionRecord {

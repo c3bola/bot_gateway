@@ -21,13 +21,20 @@ const BENEFITS: [keyof ClubRights['benefits'], string][] = [
   ['publicarCombos', '🎨 Publicar combos no Elementário'],
 ];
 
-/** O que o plano da pessoa dá, uma linha por benefício. */
-export const benefitLines = ({ benefits, group, channel, cardQuota }: Pick<ClubRights, 'benefits' | 'group' | 'channel' | 'cardQuota'>): string[] => [
-  ...(benefits.divulgacao && group.limit ? [`📢 ${plural(group.limit, 'divulgação', 'divulgações')} nos grupos por mês`] : []),
-  ...(benefits.divulgacao && channel.limit ? [`📰 ${plural(channel.limit, 'divulgação', 'divulgações')} no canal de notícias por mês`] : []),
-  ...BENEFITS.filter(([key]) => benefits[key]).map(([, label]) => label),
-  ...(cardQuota ? [`🃏 ${plural(cardQuota, 'skin', 'skins')} do Clube por mês no FortCards`] : []),
-];
+type PlanRights = Pick<ClubRights, 'subscriptionId' | 'expiresAt' | 'cycleStart' | 'renewsAt' | 'benefits' | 'group' | 'channel' | 'cardQuota'>;
+
+/** O que o plano da pessoa dá, uma linha por benefício. A lista dos sites (`planPerks`, na API) segue as mesmas regras: mude as duas juntas. */
+export function benefitLines({ subscriptionId, expiresAt, cycleStart, renewsAt, benefits, group, channel, cardQuota }: PlanRights): string[] {
+  const days = Math.round((Date.parse(renewsAt) - Date.parse(cycleStart)) / DAY_MS);
+  // As cotas de um Super Admin sem assinatura são do mês; no último ciclo de uma assinatura não há o que renovar.
+  const cycle = `${subscriptionId ? `a cada ${days} dias` : 'por mês'}${expiresAt && renewsAt > expiresAt ? '' : ` (renovam em ${formatDate(renewsAt)})`}`;
+  return [
+    ...(benefits.divulgacao && group.limit ? [`📢 ${plural(group.limit, 'divulgação', 'divulgações')} nos grupos ${cycle}`] : []),
+    ...(benefits.divulgacao && channel.limit ? [`📰 ${plural(channel.limit, 'divulgação', 'divulgações')} no canal de notícias ${cycle}`] : []),
+    ...BENEFITS.filter(([key]) => benefits[key]).map(([, label]) => label),
+    ...(cardQuota ? [`🃏 ${plural(cardQuota, 'skin', 'skins')} do Clube por mês no FortCards`] : []),
+  ];
+}
 
 /** Quem já está no grupo do Clubinho recebe o endereço dele; quem não está, um convite que só serve para uma entrada. */
 export async function clubGroupButtons(userId: number): Promise<{ text: string; url: string }[]> {

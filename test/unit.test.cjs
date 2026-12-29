@@ -540,11 +540,13 @@ describe('tópicos', () => {
 
 describe('benefícios do Clubinho', () => {
   const benefits = { divulgacao: true, acoesPromocionais: true, tagCustomizada: true, bypassSlowMode: true, falarGrupoFechado: true, opinarDecisoes: true, votarBan: true, publicarCombos: true, receberCards: false };
-  const rights = { benefits, group: { limit: 3 }, channel: { limit: 0 }, cardQuota: 0 };
+  const rights = { benefits, subscriptionId: '1', expiresAt: '2027-03-01', cycleStart: '2026-12-01', renewsAt: '2026-12-31', group: { limit: 3 }, channel: { limit: 0 }, cardQuota: 0 };
   it('lista na ordem combinada, com a quantidade do plano, e só o que está ligado', () => {
     const { benefitLines } = require('../dist/core/telegram/clubNotice.js');
-    assert.deepEqual(benefitLines(rights), ['📢 3 divulgações nos grupos por mês', '🎁 Sorteios especiais', '🏷 Tag personalizada nos grupos', '⚡️ Sem espera no modo lento', '🔓 Falar mesmo com o grupo fechado',
+    assert.deepEqual(benefitLines(rights), ['📢 3 divulgações nos grupos a cada 30 dias (renovam em 31/12/2026)', '🎁 Sorteios especiais', '🏷 Tag personalizada nos grupos', '⚡️ Sem espera no modo lento', '🔓 Falar mesmo com o grupo fechado',
       '🗳 Opinar em decisões da comunidade', '🔨 Votar em banimentos', '🎨 Publicar combos no Elementário']);
-    assert.deepEqual(benefitLines({ ...rights, group: { limit: 1 }, benefits: { divulgacao: true, votarBan: true } }), ['📢 1 divulgação nos grupos por mês', '🔨 Votar em banimentos']);
+    assert.deepEqual(benefitLines({ ...rights, group: { limit: 1 }, benefits: { divulgacao: true, votarBan: true } }), ['📢 1 divulgação nos grupos a cada 30 dias (renovam em 31/12/2026)', '🔨 Votar em banimentos']);
+    assert.match(benefitLines({ ...rights, expiresAt: '2026-12-20' })[0], /a cada 30 dias$/, 'no último ciclo não há o que renovar');
+    assert.match(benefitLines({ ...rights, subscriptionId: null, expiresAt: null })[0], /por mês \(renovam em/);
   });
 });
