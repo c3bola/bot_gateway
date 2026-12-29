@@ -83,12 +83,12 @@ export function replyHtml(ctx: Context, html: string, markup?: InlineKeyboardMar
 export const announceHtml = (ctx: Context, html: string): Promise<Message.TextMessage> =>
   ctx.telegram.sendMessage(ctx.chat!.id, html, sendExtra({ threadId: threadOf(messageOf(ctx)) }));
 
-/** Verdadeiro se for conversa privada; caso contrário, explica onde usar. */
-export async function requirePrivate(ctx: Context): Promise<boolean> {
-  if (ctx.chat?.type === 'private') return true;
-  await replyHtml(ctx, '⚠️ Este comando só pode ser usado no privado do bot.');
-  return false;
-}
+/**
+ * Onde a pessoa vai digitar ou enviar um dado dela. A resposta do bot pode ser só para ela, mas o que ela escreve num grupo todos veem:
+ * o comando funciona no grupo e esta parte continua no privado, pelo `/start <etapa>`.
+ */
+export const privateLink = (ctx: Context, step?: string): string => `https://t.me/${ctx.me}${step ? `?start=${step}` : ''}`;
+export const isPrivateChat = (ctx: Context): boolean => ctx.chat?.type === 'private';
 
 /** Edita a mensagem do botão. Tocar duas vezes no mesmo botão não é erro. */
 export async function editHtml(ctx: Context, html: string, markup?: InlineKeyboardMarkup): Promise<void> {

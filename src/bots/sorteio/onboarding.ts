@@ -6,7 +6,7 @@ import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { respond } from '../../core/telegram/customCommands';
 import { esc, formatMoney, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, editHtml, IncomingMessage, keyboard, mediaOf, messageOf, repliedMessage, replyHtml, requirePrivate, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
+import { button, editHtml, IncomingMessage, isPrivateChat, keyboard, mediaOf, messageOf, privateLink, repliedMessage, replyHtml, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
 import { getDraft } from './mp.registration';
 
 /** Intervalo mínimo entre duas dicas para a mesma pessoa: junta as interações seguidas numa só. */
@@ -75,14 +75,23 @@ async function submitReceipt(ctx: Context, runtime: BotRuntime, receipt: Incomin
   await respond(ctx, runtime, 'comprovante/sent', { tip: profile ? '' : NUDGE }, profile ? undefined : registerButton());
 }
 
+/** A próxima foto ou arquivo que a pessoa enviar no privado é o comprovante. */
+export async function waitForReceipt(ctx: Context, runtime: BotRuntime): Promise<void> {
+  waiting.set(pendingKey(runtime, ctx.from!.id), Date.now() + RECEIPT_WAIT_SECONDS * 1000);
+  await respond(ctx, runtime, 'comprovante');
+}
+
 export function receiptCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
     comprovante: async (ctx, { message }) => {
-      if (!await requirePrivate(ctx)) return;
       const replied = repliedMessage(message);
       if (replied && mediaOf(replied)) return submitReceipt(ctx, runtime, replied);
-      waiting.set(pendingKey(runtime, ctx.from!.id), Date.now() + RECEIPT_WAIT_SECONDS * 1000);
-      await respond(ctx, runtime, 'comprovante');
+      if (!isPrivateChat(ctx)) {
+        await replyHtml(ctx, '🧾 <b>Envio do comprovante</b>\n\nO que você envia no grupo todos veem: mande o comprovante no meu privado. Se ele já está aqui, responda à foto com /comprovante.',
+          keyboard([[{ text: '🧾 Enviar o comprovante', url: privateLink(ctx, 'comprovante') }]]));
+        return;
+      }
+      await waitForReceipt(ctx, runtime);
     },
   };
 }

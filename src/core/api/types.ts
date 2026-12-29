@@ -32,7 +32,7 @@ export interface CommandResponseConfig {
 export interface CommandAccess {
   trigger: string;
   allowed: boolean;
-  reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only' | 'not_addressed';
+  reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only' | 'private_only' | 'not_addressed';
   responseText: string | null;
   responseMediaUrl: string | null;
   responseConfig?: CommandResponseConfig;

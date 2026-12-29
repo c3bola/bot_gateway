@@ -2,7 +2,7 @@
 const http = require('node:http');
 const querystring = require('node:querystring');
 
-const telegram = { calls: [], members: new Map(), admins: [], failures: [], lastMessageId: 1000 };
+const telegram = { calls: [], members: new Map(), chats: new Map(), admins: [], failures: [], lastMessageId: 1000 };
 
 /** Trata multipart só o suficiente para os testes: campos viram texto e arquivos viram `[arquivo]`. */
 function parseMultipart(body, boundary) {
@@ -19,6 +19,10 @@ function answer(method, payload) {
   if (/^(send|copy|edit)/.test(method) && method !== 'sendChatAction') {
     const message = { message_id: Number(payload.message_id) || ++telegram.lastMessageId, date: 1, chat };
     if (method === 'sendPhoto') message.photo = [{ file_id: 'foto-pequena' }, { file_id: 'foto-enviada' }];
+    if (method === 'sendDocument') message.document = { file_id: 'arquivo-enviado' };
+    if (method === 'sendMediaGroup') {
+      return (typeof payload.media === 'string' ? JSON.parse(payload.media) : payload.media).map(({ type }, index) => ({ message_id: index ? ++telegram.lastMessageId : message.message_id, date: 1, chat, ...(type === 'photo' ? { photo: [{ file_id: `foto-${index}` }] } : { document: { file_id: `arquivo-${index}` } }) }));
+    }
     return message;
   }
   if (method === 'getChatMember') return telegram.members.get(`${payload.chat_id}:${payload.user_id}`) ?? { status: 'member', user: { id: payload.user_id } };
@@ -27,7 +31,7 @@ function answer(method, payload) {
   if (method === 'createForumTopic') return { message_thread_id: ++telegram.lastMessageId, name: payload.name };
   if (/^getChatMembers?Count$/.test(method)) return 10;
   if (method === 'getFile') return { file_id: payload.file_id, file_path: 'photos/arte.png' };
-  if (method === 'getChat') return chat;
+  if (method === 'getChat') return telegram.chats.get(Number(payload.chat_id)) ?? chat;
   return true;
 }
 

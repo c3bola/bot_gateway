@@ -4,7 +4,7 @@ import { Giveaway, TelegramUser } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { esc, mention, mentionPerson } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { IncomingMessage, replyHtml, requirePrivate, toUser } from '../../core/telegram/message';
+import { IncomingMessage, isPrivateChat, replyHtml, toUser } from '../../core/telegram/message';
 import { announceResult, refreshSoon, winnersOf } from './giveaway.messages';
 import { parseCaption, parseDateTime } from './parse';
 
@@ -20,10 +20,12 @@ const JOIN_ANSWERS = {
 
 export function giveawayCommands(_runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    regulamento: async (ctx) => {
-      if (!await requirePrivate(ctx)) return;
+    regulamento: async (ctx, { access }) => {
+      const link = () => replyHtml(ctx, `📋 <b>Regulamento</b>\n\nLeia o regulamento completo: ${RULES.link}`);
+      // Uma cópia não tem versão efêmera: no grupo ela apareceria para todos.
+      if (!isPrivateChat(ctx) && access.isEphemeral) return link();
       await ctx.telegram.copyMessage(ctx.chat!.id, RULES.channel, RULES.messageId)
-        .catch(() => replyHtml(ctx, `📋 <b>Regulamento</b>\n\nLeia o regulamento completo: ${RULES.link}`));
+        .catch(link);
     },
   };
 }

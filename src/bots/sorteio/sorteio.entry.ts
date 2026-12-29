@@ -25,6 +25,7 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerCommands(bot, runtime, {
     ...giveawayCommands(runtime), ...clubCommands(runtime), ...generalCommands(runtime), ...mercadoPagoCommands(runtime), ...receiptCommands(runtime),
   }, {
+    sensitive: ['assinatura', 'cadastro', 'caixa', 'comprovante', 'sub'],
     onAdminOnly: (ctx) => replyHtml(ctx, '❌ Apenas administradores podem usar este comando!'),
   });
   registerGiveawayButtons(bot, runtime);

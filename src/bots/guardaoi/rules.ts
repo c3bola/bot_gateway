@@ -6,7 +6,7 @@ import { demoteIn, restoreClubMember } from '../../core/telegram/clubTitle';
 import { CommandHandler, replyWithError } from '../../core/telegram/commands';
 import { esc, formatDateTime, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, editHtml, IncomingMessage, keyboard, replyHtml, requirePrivate, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
+import { button, editHtml, IncomingMessage, keyboard, replyHtml, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
 import { isChatAdmin, isMember, memberStatus, release, restrict } from './permissions';
 
 interface RulesChannel { chatId: number; label: string; url: string | null }
@@ -111,7 +111,6 @@ export async function onRulesChannelJoin(telegram: Telegram, runtime: BotRuntime
 export function rulesCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
     livre: async (ctx) => {
-      if (!await requirePrivate(ctx)) return;
       const channel = await rulesChannel(ctx.telegram, runtime);
       if (!channel) return replyHtml(ctx, '⚠️ O canal de regras ainda não foi configurado. Fale com os administradores.');
       await replyHtml(ctx,

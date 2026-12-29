@@ -6,7 +6,7 @@ import { respond } from '../../core/telegram/customCommands';
 import { CommandCategory, commandMenu, helpText } from '../../core/telegram/help';
 import { esc, formatDate, fullName, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { editHtml, groupIdOf, replyHtml, requirePrivate, toUser } from '../../core/telegram/message';
+import { editHtml, groupIdOf, replyHtml, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
 
 /** Botões da central de comandos (`/commands`). A lista é montada de novo a cada toque, com o que a pessoa pode ver. */
@@ -54,7 +54,6 @@ export function groupCommands(runtime: BotRuntime): Record<string, CommandHandle
     },
 
     tag: async (ctx, { args, context }) => {
-      if (!await requirePrivate(ctx)) return;
       const userId = ctx.from!.id;
       if (!context.isSubscriber) return replyHtml(ctx, '❌ <b>Você não está no Clubinho</b>\n\nA escolha do título é um benefício da assinatura.');
       if (!args) {

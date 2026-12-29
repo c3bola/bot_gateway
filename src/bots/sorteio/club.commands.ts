@@ -6,7 +6,7 @@ import { CommandHandler } from '../../core/telegram/commands';
 import { commonValues, respond, sendResponse } from '../../core/telegram/customCommands';
 import { esc, formatDate, formatMoney, mentionUser, saoPauloNow, splitText } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { keyboard, mediaOf, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, toUser } from '../../core/telegram/message';
+import { keyboard, mediaOf, repliedMessage, replyHtml, sendExtra, sendPrivate, threadOf, toUser } from '../../core/telegram/message';
 import { parsePayment } from './parse';
 
 const DAY_MS = 86_400_000;
@@ -20,7 +20,6 @@ const SUB_HELP = '💳 <b>Registrar assinatura</b>\n\nEncaminhe para cá o compr
 export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
     assinatura: async (ctx) => {
-      if (!await requirePrivate(ctx)) return;
       const subscriber = (await runtime.subscribers()).find((item) => item.telegramId === ctx.from!.id && item.status !== 'Inativo');
       const rights = await runtime.clubRights(ctx.from!.id);
       if (!subscriber && rights) {
@@ -35,7 +34,6 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
     },
 
     pix: async (ctx) => {
-      if (ctx.chat!.type !== 'private') return respond(ctx, runtime, 'pix/group', {}, keyboard([[{ text: '💬 Abrir privado', url: `https://t.me/${ctx.me}` }]]));
       const [config, plans] = await Promise.all([runtime.cashConfig(), runtime.clubPlans()]);
       if (!config.pixKey) return replyHtml(ctx, '⚠️ A chave PIX ainda não foi cadastrada. Fale com um administrador.');
       const months = [3, 6, 12].map((count) => `• ${count} meses = ${formatMoney(count * config.baseValue)}`).join('\n');
@@ -46,7 +44,6 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
     },
 
     caixa: async (ctx, { args, context, message }) => {
-      if (!await requirePrivate(ctx)) return;
       if (args && !context.role) return replyHtml(ctx, '❌ Apenas administradores podem ver o histórico.\n\n💡 Use apenas /caixa para ver o mês corrente.');
       const config = await runtime.cashConfig();
       if (!args) {
@@ -54,17 +51,16 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
         const cash = await runtime.cash(ctx.from!.id, month);
         const response = await runtime.response('caixa', {
           variant: cash.audience === 'staff' ? 'main' : 'member', values: { ...commonValues(ctx, context), ...cashValues(config, month, cash) } });
-        return sendResponse(ctx.telegram, ctx.chat!.id, response, { replyTo: message.message_id });
+        return sendResponse(ctx.telegram, ctx.chat!.id, response, { replyTo: message.message_id, threadId: threadOf(message) });
       }
       const cash = await runtime.cash(ctx.from!.id);
       if (cash.audience !== 'staff') return replyHtml(ctx, '❌ Apenas administradores podem ver o histórico.');
       const report = cashReport(args.toLowerCase(), cash);
       if (!report) return replyHtml(ctx, '❌ <b>Parâmetro inválido!</b>\n\n• <code>/caixa</code> - Caixa do mês corrente\n• <code>/caixa mes</code> - Histórico mensal completo\n• <code>/caixa mes:sorteio</code> - Histórico do caixa de sorteio\n• <code>/caixa mes:comunidade</code> - Histórico do caixa da comunidade\n• <code>/caixa total</code> - Total acumulado\n• <code>/caixa total:detalhe</code> - Total com o detalhe de cada mês');
-      for (const part of splitText(report)) await ctx.telegram.sendMessage(ctx.chat!.id, part, sendExtra({}));
+      for (const part of splitText(report)) await ctx.telegram.sendMessage(ctx.chat!.id, part, sendExtra({ replyTo: message.message_id, threadId: threadOf(message) }));
     },
 
     sub: async (ctx, { args, message }) => {
-      if (!await requirePrivate(ctx)) return;
       const receipt = repliedMessage(message);
       if (!receipt) return replyHtml(ctx, SUB_HELP);
       const origin = receipt.forward_origin;
@@ -93,7 +89,6 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
     },
 
     settag: async (ctx, { args, context }) => {
-      if (!await requirePrivate(ctx)) return;
       const user = toUser(ctx.from!);
       if (!context.isSubscriber) return replyHtml(ctx, '❌ <b>Apenas assinantes ativos podem escolher o título.</b>\n\nUse /assinatura para ver a sua situação ou /pix para assinar.');
       if (!args) return respond(ctx, runtime, 'settag/usage');

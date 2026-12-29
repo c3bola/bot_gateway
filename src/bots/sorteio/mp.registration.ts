@@ -4,7 +4,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { redisClient } from '../../core/redis';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { esc } from '../../core/telegram/html';
-import { button, editHtml, IncomingMessage, keyboard, replyHtml, requirePrivate, toUser } from '../../core/telegram/message';
+import { button, editHtml, IncomingMessage, isPrivateChat, keyboard, privateLink, replyHtml, toUser } from '../../core/telegram/message';
 
 type Step = 'name' | 'cpf' | 'email' | 'confirm';
 
@@ -87,7 +87,7 @@ function confirmMessage(draft: RegistrationDraft): string {
     + 'Os dados acima estão corretos?';
 }
 
-async function beginRegistration(ctx: Context, runtime: BotRuntime, edit = false): Promise<void> {
+export async function beginRegistration(ctx: Context, runtime: BotRuntime, edit = false): Promise<void> {
   await setDraft(runtime.botId, ctx.from!.id, { step: 'name' });
   const text = '📝 <b>Cadastro PIX Automático (Etapa 1/3)</b>\n\n'
     + 'Envie o <b>nome completo (nome e sobrenome)</b> exatamente como aparece na conta bancária que você usa para fazer PIX:\n\n'
@@ -98,26 +98,33 @@ async function beginRegistration(ctx: Context, runtime: BotRuntime, edit = false
 
 export function mercadoPagoCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    cadastro: async (ctx) => {
-      if (!await requirePrivate(ctx)) return;
-      const existing = await runtime.mercadoPagoProfile(ctx.from!.id);
-      if (existing) {
-        await clearDraft(runtime.botId, ctx.from!.id);
-        await respond(ctx, runtime, 'cadastro', { full_name: esc(existing.fullName), cpf: esc(existing.cpfMasked), email: existing.email ? esc(existing.email) : '<i>Não informado</i>' },
-          keyboard([
-            [button('✏️ Atualizar dados', 'mp_reg_restart')],
-            [button('🗑️ Remover cadastro', 'mp_reg_delete')],
-          ]));
-        return;
-      }
-      await beginRegistration(ctx, runtime, false);
-    },
+    cadastro: (ctx) => startRegistration(ctx, runtime),
   };
+}
+
+/** `/cadastro` e `/start cadastro`, o caminho de quem começou num grupo. */
+export async function startRegistration(ctx: Context, runtime: BotRuntime): Promise<void> {
+  const existing = await runtime.mercadoPagoProfile(ctx.from!.id);
+  if (existing) {
+    await clearDraft(runtime.botId, ctx.from!.id);
+    await respond(ctx, runtime, 'cadastro', { full_name: esc(existing.fullName), cpf: esc(existing.cpfMasked), email: existing.email ? esc(existing.email) : '<i>Não informado</i>' },
+      keyboard([
+        [button('✏️ Atualizar dados', 'mp_reg_restart')],
+        [button('🗑️ Remover cadastro', 'mp_reg_delete')],
+      ]));
+    return;
+  }
+  if (!isPrivateChat(ctx)) {
+    await replyHtml(ctx, '📝 <b>Cadastro PIX Automático</b>\n\nVou pedir o seu nome e o seu CPF. O que você escreve no grupo todos veem, então continue no meu privado:',
+      keyboard([[{ text: '📝 Fazer o cadastro', url: privateLink(ctx, 'cadastro') }]]));
+    return;
+  }
+  await beginRegistration(ctx, runtime, false);
 }
 
 export function registerMercadoPagoRegistrationButtons(bot: Telegraf, runtime: BotRuntime): void {
   registerAction(bot, runtime, /^mp_reg_start$/, 'community', async (ctx) => {
-    if (ctx.chat?.type !== 'private') return ctx.answerCbQuery('Use no chat privado do bot.', { show_alert: true });
+    if (ctx.chat?.type !== 'private') return ctx.answerCbQuery(undefined, { url: privateLink(ctx, 'cadastro') });
     const existing = await runtime.mercadoPagoProfile(ctx.from!.id);
     if (existing) {
       await clearDraft(runtime.botId, ctx.from!.id);
@@ -136,7 +143,7 @@ export function registerMercadoPagoRegistrationButtons(bot: Telegraf, runtime: B
   });
 
   registerAction(bot, runtime, /^mp_reg_restart$/, 'community', async (ctx) => {
-    if (ctx.chat?.type !== 'private') return;
+    if (!isPrivateChat(ctx)) return ctx.answerCbQuery(undefined, { url: privateLink(ctx, 'refazer') });
     await beginRegistration(ctx, runtime, true);
   });
 

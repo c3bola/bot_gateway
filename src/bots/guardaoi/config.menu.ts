@@ -5,7 +5,7 @@ import { BotContext, Community, CommunityPatch, DetectionScript, ModerationConfi
 import { redisClient } from '../../core/redis';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { esc, mentionPerson } from '../../core/telegram/html';
-import { button, editHtml, IncomingMessage, keyboard, replyHtml, requirePrivate } from '../../core/telegram/message';
+import { button, editHtml, IncomingMessage, keyboard, replyHtml } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate, toHtml } from '../../core/telegram/templates';
 import { logConfig } from './groups';
 import { applyGeneralPermissions } from './nightmode';
@@ -177,7 +177,6 @@ export async function saveEditedMessage(ctx: Context, runtime: BotRuntime, messa
 export function configCommands(): Record<string, CommandHandler> {
   return {
     config: async (ctx) => {
-      if (!await requirePrivate(ctx)) return;
       const { html, rows } = main();
       await replyHtml(ctx, html, keyboard(rows));
     },

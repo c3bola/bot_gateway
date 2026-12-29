@@ -5,7 +5,7 @@ import { Channel, TelegramUser, Ticket } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { esc, formatDateTime, fullName, mentionPerson, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { announceHtml, button, editHtml, IncomingMessage, keyboard, repliedMessage, replyHtml, requirePrivate, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
+import { announceHtml, button, editHtml, IncomingMessage, isPrivateChat, keyboard, privateLink, repliedMessage, replyHtml, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
 import { release } from './permissions';
 
 const TYPES: Record<string, string> = {
@@ -108,7 +108,6 @@ async function findTicket(runtime: BotRuntime, args: string, replied?: IncomingM
 export function supportCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
     atendimento: async (ctx) => {
-      if (!await requirePrivate(ctx)) return;
       const open = await runtime.findTicket({ userId: ctx.from!.id });
       if (open) return respond(ctx, runtime, 'atendimento/open', { type: label(open), ticket: tag(open) });
       await respond(ctx, runtime, 'atendimento', {}, menu());
@@ -136,8 +135,9 @@ export function registerSupportButtons(bot: Telegraf, runtime: BotRuntime): void
     const { created, ticket } = await runtime.openTicket(user, type);
     if (!created) return ctx.answerCbQuery('⚠️ Você já possui um ticket em aberto!', { show_alert: true });
     if (!await announceTicket(ctx.telegram, runtime, ticket, user)) await warnUnreachable(ctx.telegram, runtime, ticket, user);
-    const reply = await runtime.response('atendimento', { variant: 'created', values: { ...commonValues(ctx), type: label(ticket), ticket: tag(ticket) } });
-    await editHtml(ctx, reply.text || '✅', { inline_keyboard: reply.buttons });
+    const reply = await runtime.response('atendimento', { variant: isPrivateChat(ctx) ? 'created' : 'created_group', values: { ...commonValues(ctx), type: label(ticket), ticket: tag(ticket) } });
+    const open = isPrivateChat(ctx) ? [] : [[{ text: '💬 Abrir privado', url: privateLink(ctx) }]];
+    await editHtml(ctx, reply.text || '✅', { inline_keyboard: [...open, ...reply.buttons] });
   });
 
   registerAction(bot, runtime, /^(create_link|close_ticket)_([a-f0-9]{8})$/i, 'admin', async (ctx, [, action, id]) => {

@@ -5,7 +5,7 @@ import { BotContext, CommandAccess } from '../api/types';
 import { once } from '../cache';
 import { answerCustomCommand } from './customCommands';
 import { replyOnlyToSender } from './ephemeral';
-import { IncomingMessage, messageOf, parseCommand, replyHtml, threadOf, toChat, toUser } from './message';
+import { IncomingMessage, keyboard, messageOf, parseCommand, privateLink, replyHtml, threadOf, toChat, toUser } from './message';
 import { replyToCommand } from './replies';
 import { renderTemplate, sendTemplate } from './templates';
 
@@ -24,9 +24,12 @@ export type CommandHandler = (ctx: Context, call: CommandCall) => Promise<unknow
 interface Options {
   /** Comandos que funcionam em grupos onde o bot ainda está desligado. */
   allowedWhileDisabled?: string[];
+  /** Respostas com dados da pessoa: nunca aparecem para o grupo quando o painel as deixou efêmeras, nem se o Telegram recusar. */
+  sensitive?: string[];
   onAdminOnly?: (ctx: Context, call: CommandCall) => Promise<unknown>;
 }
 
+const PRIVATE_ONLY = '💬 Este comando só funciona no meu privado.';
 const CLUB_ONLY = '⭐ Este comando é exclusivo para membros do Clubinho.';
 
 /** A API decide se o comando existe, está ligado e pode ser usado por esta pessoa; aqui só se executa. */
@@ -46,12 +49,13 @@ export function registerCommands(bot: Telegraf, runtime: BotRuntime, handlers: R
       // O painel escolhe quem vê a resposta. Recusas são sempre pessoais, e também o comando criado no painel que disputa o nome com outro bot.
       // O que é do grupo, como uma punição, sai por `announceHtml` e continua público.
       const isPublic = access.allowed && !access.isEphemeral && !(access.isCustom && access.isShared);
-      if (!isPublic) replyOnlyToSender(ctx);
+      if (!isPublic) replyOnlyToSender(ctx, options.sensitive?.includes(name));
       if (context.userStatus !== 'active' || (!context.isEnabled && !options.allowedWhileDisabled?.includes(name))) return;
       const call: CommandCall = { name, invoked: command.name, args: command.args, message, context, access };
       if (access.allowed) await (access.isCustom ? answerCustomCommand(ctx, runtime, message, context, access) : handlers[name](ctx, call));
       else if (access.reason === 'club_only') await replyHtml(ctx, CLUB_ONLY);
       else if (access.reason === 'admin_only') await options.onAdminOnly?.(ctx, call);
+      else if (access.reason === 'private_only') await replyHtml(ctx, PRIVATE_ONLY, keyboard([[{ text: '💬 Abrir privado', url: privateLink(ctx) }]]));
       else if (access.blockMessage) await replyBlocked(ctx, runtime, call);
     } catch (error) {
       replyOnlyToSender(ctx);

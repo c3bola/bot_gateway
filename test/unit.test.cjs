@@ -318,6 +318,53 @@ describe('grupos bloqueados', () => {
   });
 });
 
+describe('Loja Fortnite: imagem, arquivo e avisos', () => {
+  const channel = -1009; const group = -1008; const other = -1007;
+  const post = (fields) => ({ kind: 'shop', shopDate: '2026-12-29', revision: 1, caption: '<b>Loja</b>', fileMode: 'off', fileName: 'loja-fortnite-29-12-2026',
+    imagesBase64: [Buffer.from('um').toString('base64'), Buffer.from('dois').toString('base64')], targets: [{ key: 'channel', chatId: channel }], ...fields });
+  const deliver = (fields, onPosted, waitMs = 60) => require('../dist/bots/lojafortnite/lojafortnite.delivery.js').deliverShopPost(new (require('telegraf').Telegraf)('1:token', { telegram: { apiRoot: process.env.TELEGRAM_API_ROOT } }).telegram, post(fields), onPosted, waitMs);
+  const forward = async (messageId) => {
+    const { rememberForwards } = require('../dist/bots/lojafortnite/discussion.js');
+    await rememberForwards({ chat: { id: group }, message: { message_id: 77, is_automatic_forward: true, forward_origin: { type: 'channel', chat: { id: channel }, message_id: messageId } } }, async () => undefined);
+  };
+  // Num envio com arquivos, tudo chega como texto.
+  const parsed = (value) => typeof value === 'string' ? JSON.parse(value) : value;
+  const sent = () => harness.takeCalls().filter(({ method }) => method !== 'getChat').map(({ method, payload }) => ({ method, chat: Number(payload.chat_id), media: parsed(payload.media), reply: parsed(payload.reply_parameters) }));
+  before(() => harness.telegram.chats.set(channel, { id: channel, type: 'channel', title: 'Canal', linked_chat_id: group }));
+
+  it('comenta os arquivos na postagem do canal, no grupo de discussão', async () => {
+    const results = await deliver({ fileMode: 'comment' }, async ([{ messageId }]) => { setTimeout(() => void forward(messageId), 15); }, 2000);
+    assert.equal(results[0].fileStatus, 'comment');
+    const [photos, files] = sent();
+    assert.deepEqual([photos.method, photos.chat, photos.media.map(({ type }) => type), photos.media[0].caption, photos.media[1].caption], ['sendMediaGroup', channel, ['photo', 'photo'], '<b>Loja</b>', undefined]);
+    assert.deepEqual([files.chat, files.media.map(({ type }) => type), files.reply.message_id], [group, ['document', 'document'], 77]);
+  });
+
+  it('sem acesso ao grupo de discussão, os arquivos vão para o canal, e no grupo respondem à postagem', async () => {
+    const results = await deliver({ fileMode: 'comment', targets: [{ key: 'channel', chatId: channel }, { key: 'group', chatId: other, threadId: 5 }] });
+    assert.deepEqual(results.map(({ fileStatus }) => fileStatus), ['fallback', 'message']);
+    const calls = sent();
+    assert.deepEqual(calls.map(({ chat }) => chat), [channel, other, channel, other]);
+    // O segundo destino reaproveita o que o Telegram já guardou.
+    assert.deepEqual([calls[1].media[0].media, calls[3].media[0].media], ['foto-0', 'arquivo-0']);
+    assert.deepEqual(calls.slice(2).map(({ reply }) => reply.message_id), results.map(({ messageId }) => messageId));
+  });
+
+  it('uma falha não impede os outros destinos, e a do arquivo não desfaz a postagem', async () => {
+    harness.telegram.failures.push({ method: 'sendPhoto', code: 403, description: 'Forbidden: bot was kicked' }, { method: 'sendDocument', code: 400, description: 'Bad Request: algo' });
+    const results = await deliver({ imagesBase64: [Buffer.from('um').toString('base64')], fileMode: 'message', targets: [{ key: 'a', chatId: other }, { key: 'b', chatId: other }] });
+    assert.deepEqual(results.map(({ ok, permanent, fileStatus }) => [ok, permanent, fileStatus]), [[false, true, undefined], [true, undefined, 'failed']]);
+    assert.deepEqual(sent().map(({ method }) => method), ['sendPhoto', 'sendPhoto', 'sendDocument']);
+  });
+
+  it('escreve o aviso com preço, pacote e prazo, sem deixar passar HTML', () => {
+    const { alertText } = require('../dist/bots/lojafortnite/lojafortnite.entry.js');
+    const text = alertText({ items: [{ name: 'Tom & <Jerry>', price: '1.500', bundle: null, until: '2026-12-30T23:59:59.999Z' }, { name: 'Rubi', price: '2.000', bundle: 'Pacotão', until: null }] });
+    assert.match(text, /Tom &amp; &lt;Jerry&gt;<\/b> — 1\.500 V-Bucks · até 30\/12/);
+    assert.match(text, /Rubi<\/b> — 2\.000 V-Bucks <i>\(no pacote Pacotão\)/);
+  });
+});
+
 it('the tokens changed in the database reach the .env, and nothing else in it changes', async (t) => {
   const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
   const { syncEnvTokens } = require('../dist/core/telegram/envTokens');

@@ -166,7 +166,9 @@ describe('bots com a API', { skip }, () => {
       const receipt = (id, fields) => ({ reply_to_message: { message_id: harness.nextMessageId(), date: 1, chat: chatOf(owner), from: owner, photo: [{ file_id: 'p', file_unique_id: 'p' }, { file_id: `g${id}${run}`, file_unique_id: `u${id}${run}` }], forward_origin: { type: 'user', date: 1, sender_user: cris }, ...fields } });
       const sub = (args, fields) => say(bots.sorteio, chatOf(owner), owner, `/sub${args}`, fields).then(texts);
       assert.match(await say(bots.sorteio, chatOf(ana), ana, '/sub').then(texts), /Apenas administradores/);
-      assert.match(await say(bots.sorteio, group, owner, '/sub').then(texts), /privado/);
+      const inGroup = await say(bots.sorteio, group, owner, '/sub');
+      assert.match(texts(inGroup), /responda a ele/, 'funciona no grupo');
+      assert.deepEqual([...new Set(inGroup.filter((call) => call.payload.chat_id === group.id && /^send(Message|Photo)$/.test(call.method)).map(receiverOf))], [owner.id], JSON.stringify(inGroup));
       assert.match(await sub(''), /responda a ele/);
       assert.match(await sub('', receipt(1, { forward_origin: undefined })), /encaminhado/);
       assert.match(await sub('', receipt(1, { forward_origin: { type: 'hidden_user', date: 1, sender_user_name: 'Cris' } })), /identificar/);
@@ -180,6 +182,27 @@ describe('bots com a API', { skip }, () => {
       assert.match(await sub('', receipt(1)), /já foi registrado/);
       const { rows } = await pool.query(`SELECT months_added, amount_paid::float8 AS amount FROM economy.tb_subscription_transaction WHERE receipt_file_unique_id = $1`, [`u1${run}`]);
       assert.deepEqual(rows, [{ months_added: 3, amount: 9 }]);
+    });
+
+    it('no grupo, o que a pessoa vai digitar continua no privado', async () => {
+      const link = (calls) => calls.flatMap((call) => call.payload.reply_markup?.inline_keyboard?.flat() ?? []).find((button) => button.url)?.url;
+      const gil = person(41, 'Gil');
+      for (const [command, step] of [['/cadastro', 'cadastro'], ['/comprovante', 'comprovante']]) {
+        const calls = await say(bots.sorteio, group, gil, command);
+        assert.ok(calls.length && calls.every((call) => receiverOf(call) === gil.id), command);
+        assert.match(link(calls), new RegExp(`\\?start=${step}$`));
+      }
+      assert.match(texts(await say(bots.sorteio, chatOf(gil), gil, '/start cadastro')), /nome/i);
+      assert.match(texts(await say(bots.sorteio, chatOf(gil), gil, '/start comprovante')), /comprovante/i);
+      assert.match(texts(await say(bots.sorteio, group, gil, '/pix')), /chave PIX/i);
+    });
+
+    it('sem poder esconder a resposta, o que é pessoal não aparece para o grupo', async () => {
+      harness.telegram.failures.push({ method: 'sendMessage', code: 400, description: 'Bad Request: not enough rights' });
+      const calls = await say(bots.sorteio, group, ana, '/assinatura');
+      const seen = calls.filter((call) => !receiverOf(call));
+      assert.equal(seen.length, 1);
+      assert.match(textOf(seen[0]), /dados seus/);
     });
 
     it('a dica do cadastro tem um botão que a desliga, e a escolha fica guardada', async () => {

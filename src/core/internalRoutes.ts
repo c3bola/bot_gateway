@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'util';
 import { FastifyInstance, FastifyReply } from 'fastify';
 import { checkChats } from '../bots/fortcards/membership';
+import { deliverShopPost, ShopPost } from '../bots/lojafortnite/lojafortnite.delivery';
 import { deliverLojarlShopPost, LojarlPostPayload } from '../bots/lojarl/lojarl.entry';
 import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.actions';
 import { applyCurrentPermissions, setGroupStateFromPanel } from '../bots/guardaoi/nightmode';
@@ -88,6 +89,11 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.post<{ Params: { botId: string }; Body: LojarlPostPayload }>('/internal/bots/:botId/lojarl-post', { bodyLimit: 40 * 1024 * 1024 }, async (request, reply) => {
       const bot = bots.get(request.params.botId);
       return bot ? deliverLojarlShopPost(bot.telegraf.telegram, request.body) : unavailable(reply, request.params.botId);
+    });
+
+    routes.post<{ Params: { botId: string }; Body: ShopPost }>('/internal/bots/:botId/fortnite-shop-post', { bodyLimit: 40 * 1024 * 1024 }, async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      return bot ? { results: await deliverShopPost(bot.telegraf.telegram, request.body) } : unavailable(reply, request.params.botId);
     });
 
     routes.post<{ Params: { botId: string } }>('/internal/bots/:botId/start', async (request, reply) => {

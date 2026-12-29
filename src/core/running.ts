@@ -1,7 +1,7 @@
 import { Telegraf } from 'telegraf';
 import { BotRuntime } from './api/runtime';
 
-export type BotKind = 'fortme' | 'guardaoi' | 'sorteio' | 'fortcards' | 'lojarl';
+export type BotKind = 'fortme' | 'guardaoi' | 'sorteio' | 'fortcards' | 'lojarl' | 'lojafortnite';
 export type BotRuntimeStatus = 'online' | 'maintenance' | 'offline';
 export interface RunningBot { id: string; kind: BotKind; telegraf: Telegraf; runtime: BotRuntime; status: BotRuntimeStatus }
 
