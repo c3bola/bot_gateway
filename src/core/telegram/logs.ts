@@ -7,6 +7,9 @@ import { once } from '../cache';
 import { esc } from './html';
 import { isNotModified, sendExtra, withRetry } from './message';
 
+/** Publica os erros de todos os bots, quando configurado: um bot com problema pode não conseguir avisar. */
+const loggerTelegram = config.LOGGER_BOT_TOKEN ? new Telegram(config.LOGGER_BOT_TOKEN, { apiRoot: config.TELEGRAM_API_ROOT }) : null;
+
 export interface SentLog { chatId: number; messageId: number }
 /** O que se sabe sobre o acontecimento, para o histórico do painel. */
 export type LogEvent = Pick<BotEvent, 'outcome' | 'chatId' | 'actorId' | 'targetId' | 'reference'> & {
@@ -70,8 +73,23 @@ export async function editLog(telegram: Telegram, { chatId, messageId, html, mar
   });
 }
 
-/** Teste pedido no painel: usa o mesmo destino que o bot usaria. */
-export async function testLog(telegram: Telegram, runtime: BotRuntime, purpose: string): Promise<SentLog> {
+/** Bots que publicam logs próprios. Dos outros só saem erros, e quem publica erros é o bot registrador, quando há um. */
+const WITH_OWN_LOGS = ['guardaoi', 'sorteio'];
+
+/** O motivo do Telegram em palavras de quem configura o destino. */
+function whyRefused(error: unknown, sender: string): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  if (/chat not found|bot is not a member|bot was kicked|CHAT_ID_INVALID/i.test(reason)) return `${sender} não está nesse grupo ou canal, ou o ID está errado. Adicione-o e teste de novo.`;
+  if (/upgraded to a supergroup/i.test(reason)) return 'O grupo virou supergrupo e mudou de ID. Informe o ID novo em Configurar destinos.';
+  if (/thread not found|TOPIC_(DELETED|CLOSED)/i.test(reason)) return 'O tópico não existe mais ou está fechado. Confira o ID do tópico em Configurar destinos.';
+  if (/not enough rights|need administrator rights|CHAT_WRITE_FORBIDDEN|have no rights/i.test(reason)) return `${sender} está lá, mas sem permissão para enviar mensagens. Em canais, ele precisa ser administrador.`;
+  return `O Telegram recusou o envio: ${reason}`;
+}
+
+/** Teste pedido no painel: usa o mesmo destino e o mesmo bot que publicariam o log de verdade. */
+export async function testLog(own: Telegram, runtime: BotRuntime, purpose: string, kind: string): Promise<SentLog> {
+  const byLogger = loggerTelegram && (purpose === 'log:erro' || (purpose === 'log' && !WITH_OWN_LOGS.includes(kind)));
+  const telegram = byLogger ? loggerTelegram : own;
   await runtime.forget('channels');
   const channel = await runtime.channel(...(purpose.startsWith('log') ? [purpose, 'log'] : [purpose]));
   if (!channel) throw Object.assign(new Error('Nenhum destino configurado para este assunto.'), { statusCode: 409 });
@@ -81,11 +99,10 @@ export async function testLog(telegram: Telegram, runtime: BotRuntime, purpose: 
       sendExtra({ threadId: channel.threadId ?? undefined })));
     return { chatId: channel.chatId, messageId: sent.message_id };
   } catch (error) {
-    throw Object.assign(new Error(`O Telegram recusou o envio: ${error instanceof Error ? error.message : error}`), { statusCode: 502 });
+    const sender = byLogger ? 'O bot registrador (LOGGER_BOT_TOKEN), que publica os erros,' : 'O bot';
+    throw Object.assign(new Error(whyRefused(error, sender)), { statusCode: 502 });
   }
 }
-
-const loggerTelegram = config.LOGGER_BOT_TOKEN ? new Telegram(config.LOGGER_BOT_TOKEN, { apiRoot: config.TELEGRAM_API_ROOT }) : null;
 
 /** Registra o erro no console e no canal de erros. O mesmo erro é publicado no máximo uma vez por minuto. */
 export async function reportError(bot: Telegraf, runtime: BotRuntime, error: unknown, context: Record<string, unknown>): Promise<void> {

@@ -142,6 +142,8 @@ export type MediaType = 'photo' | 'video' | 'animation' | 'sticker' | 'document'
 export interface Extra { keyword: string; text: string | null; mediaType: MediaType | null; telegramFileId: string | null }
 export interface Ticket {
   id: string; type: string; typeName: string; status: 'open' | 'in_progress' | 'closed'; user: Person; attendant: string | null; inviteLink: string | null;
+  /** Links do grupo da equipe criados para este atendimento e ainda não revogados. */
+  activeLinks?: string[];
   serviceChatId: number | null; serviceThreadId: number | null; serviceMessageId: number | null; createdAt: string; closedAt: string | null; botId?: string;
 }
 

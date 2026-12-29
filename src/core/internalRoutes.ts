@@ -5,7 +5,7 @@ import { deliverShopPost, ShopPost } from '../bots/lojafortnite/lojafortnite.del
 import { deliverLojarlShopPost, LojarlPostPayload } from '../bots/lojarl/lojarl.entry';
 import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.actions';
 import { applyCurrentPermissions, setGroupStateFromPanel } from '../bots/guardaoi/nightmode';
-import { closeTicketFromPanel, replyTicketFromPanel } from '../bots/guardaoi/support';
+import { closeTicketFromPanel, replyTicketFromPanel, revokeLinks } from '../bots/guardaoi/support';
 import { announceResult, notifySubscribers, publishGiveaway } from '../bots/sorteio/giveaway.messages';
 import { notifyMercadoPagoPix, notifyMercadoPagoUnmatched } from '../bots/sorteio/mp.payments';
 import { revokeSubscription } from '../bots/sorteio/club.access';
@@ -108,7 +108,7 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
 
     routes.post<{ Params: { botId: string }; Body: { purpose: string } }>('/internal/bots/:botId/log-test', async (request, reply) => {
       const bot = bots.get(request.params.botId);
-      return bot ? testLog(bot.telegraf.telegram, bot.runtime, request.body.purpose) : unavailable(reply, request.params.botId);
+      return bot ? testLog(bot.telegraf.telegram, bot.runtime, request.body.purpose, bot.kind) : unavailable(reply, request.params.botId);
     });
 
     routes.post<{ Params: { botId: string }; Body: LogEdit }>('/internal/bots/:botId/log-edit', async (request, reply) => {
@@ -135,6 +135,11 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       if (!bot) return unavailable(reply, 'de moderação');
       await closeTicketFromPanel(bot.telegraf.telegram, bot.runtime, request.body.ticket);
       return { ok: true };
+    });
+
+    routes.post<{ Body: { botId: string; invites: { chatId: number; link: string }[] } }>('/internal/tickets/revoke-invites', async (request, reply) => {
+      const bot = bots.owner('guardaoi', request.body.botId);
+      return bot ? revokeLinks(bot.telegraf.telegram, request.body.invites) : unavailable(reply, 'de moderação');
     });
 
     routes.post<{ Body: { ticket: Ticket; text: string; author: string } }>('/internal/tickets/reply', async (request, reply) => {

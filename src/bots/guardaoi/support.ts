@@ -1,4 +1,4 @@
-import { Context, Telegraf, Telegram } from 'telegraf';
+import { Context, Telegraf, Telegram, TelegramError } from 'telegraf';
 import { commonValues, respond } from '../../core/telegram/customCommands';
 import { BotRuntime } from '../../core/api/runtime';
 import { Channel, TelegramUser, Ticket } from '../../core/api/types';
@@ -30,8 +30,37 @@ export async function isSupportChat(runtime: BotRuntime, chatId: number): Promis
   return (await runtime.channels()).some((channel) => channel.purpose.startsWith('ticket:') && channel.chatId === chatId);
 }
 
-/** Cria um convite de uso único para o grupo da equipe e o envia à pessoa. */
+/** O link já não abre nada: venceu, foi revogado por alguém ou o grupo não o conhece mais. */
+const DEAD_LINK = /invite_hash_(expired|invalid)|invite link (not found|is invalid|expired)|link_not_modified|chat_link_not_modified/i;
+
+/** Revoga cada link no Telegram e devolve os que não valem mais. O que falhar continua guardado para uma nova tentativa. */
+export async function revokeLinks(telegram: Telegram, invites: { chatId: number; link: string }[]): Promise<{ revoked: string[]; error: string | null }> {
+  const revoked: string[] = [];
+  let failure: string | null = null;
+  for (const { chatId, link } of invites) {
+    try {
+      await withRetry(() => telegram.revokeChatInviteLink(chatId, link));
+      revoked.push(link);
+    } catch (error) {
+      if (error instanceof TelegramError && DEAD_LINK.test(error.description)) revoked.push(link);
+      else failure ??= error instanceof Error ? error.message : String(error);
+    }
+  }
+  if (failure) console.warn('[Atendimento] Nem todos os links foram revogados:', failure);
+  return { revoked, error: failure };
+}
+
+/** Todos os links do atendimento, não só o último: a equipe pode ter criado vários. */
+async function revokeTicketLinks(telegram: Telegram, runtime: BotRuntime, ticket: Ticket, chatId: number): Promise<void> {
+  const links = new Set([...(ticket.activeLinks ?? []), ...(ticket.inviteLink ? [ticket.inviteLink] : [])]);
+  if (!links.size) return;
+  const { revoked } = await revokeLinks(telegram, [...links].map((link) => ({ chatId, link })));
+  if (revoked.length) await runtime.invitesRevoked(revoked).catch((error) => console.warn(`[Atendimento] Links de ${ticket.id} revogados, mas não marcados:`, error instanceof Error ? error.message : error));
+}
+
+/** Cria um convite de uso único para o grupo da equipe e o envia à pessoa. O anterior deixa de valer. */
 async function inviteUser(ctx: Context, runtime: BotRuntime, ticket: Ticket): Promise<string> {
+  await revokeTicketLinks(ctx.telegram, runtime, ticket, ticket.serviceChatId!);
   const invite = await ctx.telegram.createChatInviteLink(ticket.serviceChatId!, {
     name: `Atendimento ${tag(ticket)}`, member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + LINK_HOURS * 3600 });
   await runtime.updateTicket(ticket.id, { status: 'in_progress', attendantId: ctx.from!.id, inviteLink: invite.invite_link });
@@ -75,11 +104,11 @@ async function close(ctx: Context, runtime: BotRuntime, ticket: Ticket): Promise
 /** Encerra os reflexos no Telegram quando um ticket é fechado pelo painel ou pelo bot. */
 export async function closeTicketFromPanel(telegram: Telegram, runtime: BotRuntime, ticket: Ticket): Promise<void> {
   const { telegramId } = ticket.user;
+  if (ticket.serviceChatId) await revokeTicketLinks(telegram, runtime, ticket, ticket.serviceChatId);
   if (!telegramId) return;
   if (ticket.serviceChatId && !await runtime.role(telegramId)) {
     await telegram.banChatMember(ticket.serviceChatId, telegramId)
       .then(() => telegram.unbanChatMember(ticket.serviceChatId!, telegramId)).catch(() => undefined);
-    if (ticket.inviteLink) await telegram.revokeChatInviteLink(ticket.serviceChatId, ticket.inviteLink).catch(() => undefined);
   }
   await sendPrivate(telegram, telegramId, `🔒 <b>Atendimento encerrado</b>\n\nO ticket <b>${tag(ticket)}</b> foi encerrado pela equipe. Se precisar, use /atendimento novamente.`);
 }
@@ -219,7 +248,7 @@ export async function admitToSupport(telegram: Telegram, runtime: BotRuntime, ch
     await sendPrivate(telegram, user.id, '⚠️ O grupo de atendimento é só para quem tem um ticket em andamento. Use /atendimento para abrir um.');
     return;
   }
-  if (ticket.inviteLink) await telegram.revokeChatInviteLink(chatId, ticket.inviteLink).catch(() => undefined);
+  await revokeTicketLinks(telegram, runtime, ticket, chatId);
   await release(telegram, chatId, user.id).catch(() => undefined);
   const welcome = await telegram.sendMessage(chatId,
     `👋 <b>Bem-vindo(a), ${mentionUser(user)}!</b>\n\n🎫 Você foi adicionado ao grupo para atendimento do ticket <b>${tag(ticket)}</b>\n📋 <b>Tipo:</b> ${label(ticket)}\n\n💬 Um administrador vai falar com você neste tópico.`,

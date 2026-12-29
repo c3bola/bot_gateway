@@ -27,7 +27,7 @@ function answer(method, payload) {
   }
   if (method === 'getChatMember') return telegram.members.get(`${payload.chat_id}:${payload.user_id}`) ?? { status: 'member', user: { id: payload.user_id } };
   if (method === 'getChatAdministrators') return telegram.admins;
-  if (method === 'createChatInviteLink') return { invite_link: 'https://t.me/+teste' };
+  if (method === 'createChatInviteLink') return { invite_link: telegram.inviteLink ?? 'https://t.me/+teste' };
   if (method === 'createForumTopic') return { message_thread_id: ++telegram.lastMessageId, name: payload.name };
   if (/^getChatMembers?Count$/.test(method)) return 10;
   if (method === 'getFile') return { file_id: payload.file_id, file_path: 'photos/arte.png' };
@@ -46,7 +46,7 @@ const server = http.createServer((request, response) => {
     const type = request.headers['content-type'] ?? '';
     const payload = type.includes('multipart') ? parseMultipart(body, /boundary=(.+)$/.exec(type)[1])
       : type.includes('json') ? JSON.parse(body.toString() || '{}') : querystring.parse(body.toString());
-    telegram.calls.push({ method, payload });
+    telegram.calls.push({ method, payload, sender: /\/bot(\d+):/.exec(request.url)?.[1] });
     const failure = telegram.failures.findIndex((item) => item.method === method);
     const [error] = failure >= 0 ? telegram.failures.splice(failure, 1) : [];
     response.writeHead(error ? error.code : 200, { 'content-type': 'application/json' });
@@ -70,7 +70,7 @@ function stubRedis() {
 
 async function start(env = {}) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  Object.assign(process.env, { NODE_ENV: 'test', GATEWAY_SECRET: 'segredo', TELEGRAM_API_ROOT: `http://127.0.0.1:${server.address().port}`, LOGGER_BOT_TOKEN: '', ...env });
+  Object.assign(process.env, { NODE_ENV: 'test', GATEWAY_SECRET: 'segredo', TELEGRAM_API_ROOT: `http://127.0.0.1:${server.address().port}`, LOGGER_BOT_TOKEN: '2:registrador', ...env });
   stubRedis();
 }
 

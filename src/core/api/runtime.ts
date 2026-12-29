@@ -217,6 +217,11 @@ export class BotRuntime {
     return this.call('POST', `/tickets/${encodeURIComponent(id)}/messages`, message);
   }
 
+  /** Links do grupo da equipe que o Telegram confirmou como revogados. */
+  invitesRevoked(links: string[]): Promise<void> {
+    return this.call('POST', '/tickets/invites/revoked', { links });
+  }
+
   /** A boas-vindas no grupo da equipe marca de onde a conversa do ticket começa. */
   ticketJoined(id: string, chatId: number, messageId: number): Promise<void> {
     return this.call('POST', `/tickets/${encodeURIComponent(id)}/joined`, { chatId, messageId });

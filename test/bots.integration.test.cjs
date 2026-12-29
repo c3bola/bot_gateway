@@ -406,7 +406,15 @@ describe('bots com a API', { skip }, () => {
       const ticket = await bot().runtime.findTicket({ userId: ana.id });
       const answer = { reply_to_message: { message_id: ticket.serviceMessageId, date: 1, chat: staff, from: { id: 1, is_bot: true, first_name: 'Bot' }, text: 'x' }, ...topic };
       assert.match(textOf((await say(bot(), staff, owner, 'resolvido', answer)).find((call) => call.payload.chat_id === ana.id)), /resolvido/);
+      const revokedLinks = (calls) => calls.filter((call) => call.method === 'revokeChatInviteLink').map((call) => call.payload.invite_link);
+      harness.telegram.inviteLink = 'https://t.me/+primeiro';
+      assert.deepEqual(revokedLinks(await tap(bot(), staff, owner, `create_link_${ticket.id}`, { text: 'Ticket' })), []);
+      harness.telegram.inviteLink = 'https://t.me/+segundo';
+      harness.telegram.failures.push({ method: 'revokeChatInviteLink', code: 400, description: 'Bad Request: not enough rights' });
+      assert.deepEqual(revokedLinks(await tap(bot(), staff, owner, `create_link_${ticket.id}`, { text: 'Ticket' })), ['https://t.me/+primeiro'], 'o novo link derruba o anterior');
+      harness.telegram.inviteLink = undefined;
       const linked = await tap(bot(), staff, owner, `create_link_${ticket.id}`, { text: 'Ticket' });
+      assert.deepEqual(revokedLinks(linked), ['https://t.me/+primeiro', 'https://t.me/+segundo'], 'o que falhou é tentado de novo');
       assert.match(textOf(linked.find((call) => call.payload.chat_id === ana.id)), /t\.me\/\+teste/);
       assert.match(texts(await tap(bot(), staff, owner, `close_ticket_${ticket.id}`, { text: 'Ticket' })), /Atendimento encerrado/);
       assert.equal(await bot().runtime.findTicket({ userId: ana.id }), null);
@@ -769,6 +777,24 @@ describe('bots com a API', { skip }, () => {
       setMember(group, elite, { status: 'member', tag: 'clubinho', user: elite });
       await syncClubMember(elite.id);
       assert.ok(!harness.takeCalls().some((call) => call.payload.chat_id === group.id && call.method !== 'getChatMember'), 'a tag certa não é refeita');
+
+      // Quem não assina perde a tag, com ou sem tópicos. A que a própria pessoa escolheu fica.
+      const { removeClubAccess } = require('../dist/core/telegram/clubTitle.js');
+      const former = person(77, 'Ex');
+      const removal = async (tag) => {
+        setMember(group, former, { status: 'member', tag, user: former });
+        const result = await removeClubAccess(former.id);
+        return { result, tags: only(harness.takeCalls(), 'setChatMemberTag').filter((call) => call.payload.chat_id === group.id).map((call) => call.payload.tag) };
+      };
+      for (const isForum of [true, false]) {
+        await forum(isForum);
+        assert.deepEqual((await removal('Clubinho')).tags, [''], `tópicos: ${isForum}`);
+        assert.deepEqual((await removal('Rei do gado')).tags, []);
+      }
+      // A recusa não trava o fim da assinatura, mas aparece.
+      harness.telegram.failures.push({ method: 'setChatMemberTag', code: 400, description: 'Bad Request: not enough rights' });
+      const { result } = await removal('clubinho');
+      assert.deepEqual([result.kept, result.failed], [[group.title], []]);
       await forum(false);
 
       await bot().runtime.saveChannel('log', staff.id);
@@ -890,6 +916,32 @@ describe('bots com a API', { skip }, () => {
       const [notice] = await sentTo({ notify: true });
       assert.match(textOf(notice), /confirmada[\s\S]*Restam:<\/b> 30 dias[\s\S]*convite/);
       assert.equal(notice.payload.reply_markup.inline_keyboard[0][0].url, 'https://t.me/+teste');
+    });
+
+    it('testam o destino com o mesmo bot que publica o log, e dizem por que falhou', async () => {
+      for (const id of ['fortcards', 'guardaoi']) await bots[id].runtime.saveChannel('log', staff.id);
+      const test = async (id, purpose) => {
+        harness.takeCalls();
+        const response = await post(`/internal/bots/${id}/log-test`, { purpose });
+        return { status: response.statusCode, message: response.json().message, senders: harness.takeCalls().map((call) => call.sender) };
+      };
+      assert.deepEqual((await test('fortcards', 'log')).senders, ['2'], 'o FortCards só tem erros, e eles saem pelo registrador');
+      assert.deepEqual((await test('guardaoi', 'log')).senders, ['1']);
+      assert.deepEqual((await test('guardaoi', 'log:erro')).senders, ['2']);
+      harness.telegram.failures.push({ method: 'sendMessage', code: 400, description: 'Bad Request: chat not found' });
+      const refused = await test('fortcards', 'log:erro');
+      assert.deepEqual([refused.status, /registrador.*não está nesse grupo/.test(refused.message)], [502, true]);
+      assert.equal((await test('fortcards', 'trocas')).status, 409);
+      await pool.query(`DELETE FROM bot_engine.tb_bot_channel WHERE purpose = 'log'`);
+      harness.store.clear();
+    });
+
+    it('revogam os links do atendimento e separam os que falharam', async () => {
+      harness.telegram.failures.push({ method: 'revokeChatInviteLink', code: 400, description: 'Bad Request: INVITE_HASH_EXPIRED' }, { method: 'revokeChatInviteLink', code: 400, description: 'Bad Request: not enough rights' });
+      const invites = ['a', 'b', 'c'].map((name) => ({ chatId: staff.id, link: `https://t.me/+${name}` }));
+      const { revoked, error } = (await post('/internal/tickets/revoke-invites', { botId: 'guardaoi', invites })).json();
+      assert.deepEqual(revoked, ['https://t.me/+a', 'https://t.me/+c']);
+      assert.match(error, /not enough rights/);
     });
 
     it('publicam o sorteio criado no painel', async () => {

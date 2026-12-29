@@ -5,7 +5,7 @@ import { once } from '../../core/cache';
 import { every, Schedule } from '../../core/jobs/schedule';
 import { syncAllClub } from '../../core/telegram/clubTitle';
 import { registerCommands } from '../../core/telegram/commands';
-import { formatDate, mentionPerson, saoPauloNow } from '../../core/telegram/html';
+import { esc, formatDate, mentionPerson, saoPauloNow } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { messageOf, replyHtml, sendPrivate, sleep } from '../../core/telegram/message';
 import { revokeSubscription } from './club.access';
@@ -55,6 +55,7 @@ export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
 export async function runDailySubscriptions(bot: Telegraf, runtime: BotRuntime): Promise<void> {
   const { expiring, expired } = await runtime.dailySubscriptions();
   const failed: Subscriber[] = [];
+  const kept: { subscriber: Subscriber; groups: string[] }[] = [];
   for (const subscriber of expiring) {
     if (subscriber.telegramId) {
       await sendPrivate(bot.telegram, subscriber.telegramId, `⏰ <b>Sua assinatura está quase no fim!</b>\n\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n\n💡 Use /pix para renovar e continuar no Clubinho.`);
@@ -68,6 +69,7 @@ export async function runDailySubscriptions(bot: Telegraf, runtime: BotRuntime):
       continue;
     }
     const result = await revokeSubscription(runtime, subscriber.subscriptionId, subscriber.telegramId);
+    if (result.kept.length) kept.push({ subscriber, groups: result.kept });
     // Quem falhou volta na rotina de amanhã; o aviso sai só quando o acesso é de fato retirado.
     if (result.failed.length) failed.push(subscriber);
     else await sendPrivate(bot.telegram, subscriber.telegramId, '⌛ <b>Sua assinatura do Clubinho terminou.</b>\n\nO título e o acesso ao grupo exclusivo foram retirados.\n\n💡 Use /pix para assinar de novo quando quiser.');
@@ -75,6 +77,7 @@ export async function runDailySubscriptions(bot: Telegraf, runtime: BotRuntime):
   }
   if (!expiring.length && !expired.length) return;
   const list = (title: string, people: Subscriber[]) => people.length ? `\n\n${title} (${people.length})\n${people.slice(0, 40).map((person) => `• ${mentionPerson(person)} · ${formatDate(person.expiresAt)}`).join('\n')}` : '';
+  const keptText = kept.length ? `\n\n🏷️ <b>Tag não retirada</b> (${kept.length})\n${kept.slice(0, 20).map(({ subscriber, groups }) => `• ${mentionPerson(subscriber)}: ${groups.map(esc).join(', ')}`).join('\n')}\nConfira se o moderador do grupo pode editar tags de membros. Tento de novo amanhã.` : '';
   await sendLog(bot.telegram, runtime, 'subscription',
-    `📅 <b>Rotina de Assinaturas</b>${list('⏰ <b>Avisados do vencimento</b>', expiring)}${list('❌ <b>Acesso retirado</b>', expired.filter((person) => !failed.includes(person)))}${list('⚠️ <b>Falha ao retirar</b>', failed)}`);
+    `📅 <b>Rotina de Assinaturas</b>${list('⏰ <b>Avisados do vencimento</b>', expiring)}${list('❌ <b>Acesso retirado</b>', expired.filter((person) => !failed.includes(person)))}${list('⚠️ <b>Falha ao retirar</b>', failed)}${keptText}`);
 }

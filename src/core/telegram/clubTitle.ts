@@ -37,10 +37,12 @@ const rights = (isPromoted: boolean) => ({
   can_restrict_members: false, can_promote_members: false, can_change_info: false, can_pin_messages: false, can_invite_users: isPromoted, is_anonymous: false,
 });
 
-export interface TitleResult { updated: string[]; failed: string[] }
+/** `kept` são os grupos em que a tag não saiu. Ela não dá nenhum direito, então não trava o fim da assinatura, mas a equipe é avisada. */
+export interface TitleResult { updated: string[]; failed: string[]; kept: string[] }
+class TagKept extends Error {}
 
-export const titleSummary = ({ updated, failed }: TitleResult): string =>
-  [...updated.map((name) => `✅ ${esc(name)}`), ...failed.map((name) => `❌ ${esc(name)}`)].join('\n') || '<i>Nenhum grupo onde eu precise alterar o título.</i>';
+export const titleSummary = ({ updated, failed, kept }: TitleResult): string =>
+  [...updated.map((name) => `✅ ${esc(name)}`), ...kept.map((name) => `⚠️ ${esc(name)}: não consegui retirar a tag. Confira se posso editar tags de membros.`), ...failed.map((name) => `❌ ${esc(name)}`)].join('\n') || '<i>Nenhum grupo onde eu precise alterar o título.</i>';
 
 interface ClubGroup { group: Community; moderator: RunningBot }
 
@@ -94,6 +96,21 @@ export function clubTitleOf(subscriber: TitleHolder | undefined): string | null 
 
 /** Títulos que foram dados pelo Clubinho. Uma tag que a própria pessoa escolheu não é nossa para apagar. */
 const titlesOf = (subscriber: TitleHolder | undefined): string[] => [CLUB_TITLE, ...(subscriber?.customTag ? [subscriber.customTag] : [])];
+const isOurs = (tag: string, known: string[]): boolean => known.some((item) => item.trim().toLowerCase() === tag.trim().toLowerCase());
+
+/**
+ * Retira a tag dada pelo Clubinho, se ela ainda estiver lá. Quem perde o cargo pode continuar com o título dele como tag de membro, por
+ * isso vale em qualquer grupo. `held` é o título que a pessoa tinha no cargo. O que falhar é tentado de novo na rotina diária.
+ */
+async function clearTag({ group, moderator }: ClubGroup, userId: number, known: string[], held?: string): Promise<boolean> {
+  const { telegram } = moderator.telegraf;
+  const member = await fetchMember(telegram, group.chatId, userId);
+  if (!member || isAbsent(member) || member.status === 'creator' || member.status === 'administrator') return false;
+  const tag = (member as { tag?: string }).tag;
+  if (!tag || !isOurs(tag, held ? [...known, held] : known)) return false;
+  await setTag(telegram, group.chatId, userId, '').catch((error) => { throw new TagKept(error instanceof Error ? error.message : String(error)); });
+  return true;
+}
 
 async function applyTag({ group, moderator }: ClubGroup, userId: number, title: string | null, known: string[]): Promise<boolean> {
   const { telegram } = moderator.telegraf;
@@ -101,17 +118,14 @@ async function applyTag({ group, moderator }: ClubGroup, userId: number, title: 
   const member = await fetchMember(telegram, chatId, userId);
   if (!member || isAbsent(member) || member.status === 'creator') return false;
   const isPromoted = member.status === 'administrator';
+  const held = member.status === 'administrator' ? member.custom_title : undefined;
   if (isPromoted) {
     if (!isTitleOnly(member)) return false;
     if (!await demoteIn(telegram, chatId, userId)) throw new Error('O cargo foi dado por outra conta.');
   }
-  const current = (member as { tag?: string }).tag ?? '';
-  if (title ? current === title : !known.includes(current)) return isPromoted;
-  // Retirar a tag não pode travar o fim da assinatura: ela não dá nenhum direito.
-  await setTag(telegram, chatId, userId, title ?? '').catch((error) => {
-    if (title) throw error;
-    console.warn(`[Clubinho] Tag de ${userId} não retirada em ${group.name}:`, error instanceof Error ? error.message : error);
-  });
+  if (!title) return await clearTag({ group, moderator }, userId, known, held) || isPromoted;
+  if (((member as { tag?: string }).tag ?? '') === title) return isPromoted;
+  await setTag(telegram, chatId, userId, title);
   return true;
 }
 
@@ -133,7 +147,7 @@ async function applyIn(club: ClubGroup, userId: number, title: string | null, kn
     // Promovido por outro bot: ele precisa sair antes, ou o moderador não consegue punir a pessoa.
     if (!await demoteIn(telegram, chatId, userId)) throw new Error('O cargo foi dado por outra conta.');
   }
-  if (!title) return member.status === 'administrator';
+  if (!title) return await clearTag(club, userId, known, member.status === 'administrator' ? member.custom_title : undefined) || member.status === 'administrator';
   // Quem está silenciado não ganha voz com a promoção.
   if (member.status === 'restricted' && !member.can_send_messages) return false;
   await withRetry(() => telegram.promoteChatMember(chatId, userId, rights(true)));
@@ -142,11 +156,11 @@ async function applyIn(club: ClubGroup, userId: number, title: string | null, kn
 }
 
 async function applyEverywhere(userId: number, title: string | null, known: string[], groups?: ClubGroup[]): Promise<TitleResult> {
-  const result: TitleResult = { updated: [], failed: [] };
+  const result: TitleResult = { updated: [], failed: [], kept: [] };
   for (const item of groups ?? await moderatedGroups()) {
     await applyIn(item, userId, title, known).then((changed) => { if (changed) result.updated.push(item.group.name); }, (error) => {
       console.warn(`[Clubinho] Cargo de ${userId} não atualizado em ${item.group.name}:`, error instanceof Error ? error.message : error);
-      result.failed.push(item.group.name);
+      (error instanceof TagKept ? result.kept : result.failed).push(item.group.name);
     });
     await sleep(PAUSE_MS);
   }
@@ -210,7 +224,7 @@ export async function syncClubGroup(chatId: number): Promise<TitleResult> {
       await sleep(PAUSE_MS);
     }
   }
-  const total: TitleResult = { updated: [], failed: [] };
+  const total: TitleResult = { updated: [], failed: [], kept: [] };
   if (!target) return total;
   for (const subscriber of await titleHolders()) {
     const title = clubTitleOf(subscriber);
