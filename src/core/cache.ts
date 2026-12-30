@@ -26,6 +26,25 @@ export async function cached<T>(key: string, ttlSeconds: number, load: () => Pro
   return value;
 }
 
+const localNotes = new Map<string, { value: string; expiresAt: number }>();
+
+/**
+ * Anota o que já foi feito e não pode se repetir. Fica também na memória: sem o Redis, vale até o gateway reiniciar.
+ * Diferente de `once`, é anotado depois do que deu certo.
+ */
+export async function remember(key: string, value: string, ttlSeconds: number): Promise<void> {
+  const now = Date.now();
+  for (const [noted, { expiresAt }] of localNotes) if (expiresAt <= now) localNotes.delete(noted);
+  localNotes.set(key, { value, expiresAt: now + ttlSeconds * 1000 });
+  await redisClient.set(`fnbr:note:${key}`, value, { EX: ttlSeconds }).catch((error) => console.warn(`[Cache] ${key} anotado só na memória:`, error instanceof Error ? error.message : error));
+}
+
+export async function recall(key: string): Promise<string | null> {
+  const local = localNotes.get(key);
+  if (local && local.expiresAt > Date.now()) return local.value;
+  return redisClient.get(`fnbr:note:${key}`).catch(() => null);
+}
+
 export async function forget(key: string): Promise<void> {
   await redisClient.del(key).catch((error) => console.error(`[Cache] Falha ao invalidar ${key}:`, error));
 }

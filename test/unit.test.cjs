@@ -366,6 +366,55 @@ describe('Loja Fortnite: imagem, arquivo e avisos', () => {
   });
 });
 
+describe('Lojas: o que já saiu não sai de novo', () => {
+  const telegram = () => new (require('telegraf').Telegraf)('1:token', { telegram: { apiRoot: process.env.TELEGRAM_API_ROOT } }).telegram;
+  const image = Buffer.from('um').toString('base64');
+  /** API de mentira que oferece sempre a mesma postagem e recusa as confirmações enquanto `refuses`. */
+  const withApi = async (offer, run) => {
+    const api = { refuses: true, reports: [] };
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url, { body }) => {
+      if (/check$/.test(url)) return Response.json(offer);
+      api.reports.push(JSON.parse(body));
+      return api.refuses ? Response.json({ message: 'Dado inválido' }, { status: 400 }) : Response.json({ ok: true });
+    };
+    try { await run(api); } finally { globalThis.fetch = real; }
+  };
+  const sends = () => harness.takeCalls().filter(({ method }) => method.startsWith('send')).length;
+
+  it('Rocket League: uma confirmação recusada é repetida, e a postagem não', async () => {
+    const { runRotationCheck } = require('../dist/bots/lojarl/lojarl.entry.js');
+    harness.takeCalls();
+    await withApi({ changed: true, fingerprint: 'rot-1', shopDate: '2026-12-29', caption: 'Loja', imagesBase64: [image], targets: [{ key: 'channel:-5:0', chatId: -5 }], alerts: [], attributionUrl: 'https://itemshop.gg' }, async (api) => {
+      await assert.rejects(runRotationCheck(telegram(), 'lojarl'));
+      assert.equal(sends(), 1);
+      await assert.rejects(runRotationCheck(telegram(), 'lojarl'));
+      api.refuses = false;
+      await runRotationCheck(telegram(), 'lojarl');
+      assert.equal(sends(), 0);
+      assert.deepEqual(api.reports.at(-1).targets, ['channel:-5:0']);
+    });
+  });
+
+  it('Fortnite: vale para a loja e para a previsão, e a confirmação não leva campos vazios', async () => {
+    const { runShopCheck } = require('../dist/bots/lojafortnite/lojafortnite.entry.js');
+    harness.takeCalls();
+    for (const kind of ['shop', 'prediction', 'result']) {
+      const post = { kind, shopDate: '2026-12-29', revision: 1, caption: 'Loja', fileMode: 'off', fileName: 'loja', imagesBase64: [image], targets: [{ key: 'channel:-6:0', chatId: -6 }] };
+      await withApi({ post, alerts: [] }, async (api) => {
+        await assert.rejects(runShopCheck(telegram(), 'lojafortnite'));
+        assert.equal(sends(), 1, kind);
+        await assert.rejects(runShopCheck(telegram(), 'lojafortnite'));
+        api.refuses = false;
+        await runShopCheck(telegram(), 'lojafortnite');
+        assert.equal(sends(), 0, kind);
+        const [target] = api.reports.at(-1).post.targets;
+        assert.deepEqual([Object.keys(target), typeof target.messageId], [['key', 'messageId'], 'number']);
+      });
+    }
+  });
+});
+
 it('the tokens changed in the database reach the .env, and nothing else in it changes', async (t) => {
   const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
   const { syncEnvTokens } = require('../dist/core/telegram/envTokens');

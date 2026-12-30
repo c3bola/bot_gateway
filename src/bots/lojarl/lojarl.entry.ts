@@ -1,6 +1,7 @@
 import { Telegram, Telegraf } from 'telegraf';
 import { apiRequest } from '../../core/api/client';
 import { BotRuntime } from '../../core/api/runtime';
+import { recall, remember } from '../../core/cache';
 import { every, Schedule } from '../../core/jobs/schedule';
 import { callTelegram, isPermanent, messagePerson, sleep, withRetry } from '../../core/telegram/message';
 import { setupApiBot } from '../fortme/api-bot';
@@ -20,6 +21,8 @@ export interface LojarlPostPayload {
 
 /** Até dez desenhos, um depois do outro. */
 const CHECK_TIMEOUT_MS = 120_000;
+/** Por quanto tempo uma entrega fica anotada aqui, para não se repetir se a API não conseguir gravá-la. */
+const SENT_SECONDS = 3 * 86_400;
 
 interface AlertMatch { alertId: number; itemKeys: string[] }
 interface RotationAlert {
@@ -97,7 +100,7 @@ export async function deliverLojarlShopPost(
   return { delivered, failed: results.length - delivered, results };
 }
 
-async function runRotationCheck(telegram: Telegram, botId: string): Promise<void> {
+export async function runRotationCheck(telegram: Telegram, botId: string): Promise<void> {
   const check = await apiRequest<RotationCheckResponse>('POST', '/lojarl-bot/rotation-check', { botId }, undefined, CHECK_TIMEOUT_MS);
   if (!check.changed || !check.fingerprint) return;
   // Confirmado a cada entrega: uma queda no meio não repete o que já saiu, e o que não saiu volta na próxima conferência.
@@ -105,12 +108,19 @@ async function runRotationCheck(telegram: Telegram, botId: string): Promise<void
     apiRequest('POST', '/lojarl-bot/rotation-results', { botId, fingerprint: check.fingerprint, shopDate: check.shopDate, targets, alerts });
 
   if (check.targets.length && check.caption) {
+    const noteOf = (key: string) => `post:${botId}:${check.fingerprint}:${key}`;
+    const sent = new Set<string>();
+    for (const { key } of check.targets) if (await recall(noteOf(key))) sent.add(key);
     const result = await deliverLojarlShopPost(telegram, {
       caption: check.caption,
       imagesBase64: check.imagesBase64,
-      targets: check.targets,
+      targets: check.targets.filter(({ key }) => !sent.has(key)),
     });
-    await record(result.results.filter(({ ok, permanent }) => ok || permanent).map(({ key }) => key), []);
+    const done = result.results.filter(({ ok, permanent }) => ok || permanent).map(({ key }) => key);
+    // Antes de confirmar: se a API recusar a confirmação, a próxima conferência só tenta gravar de novo.
+    for (const key of done) await remember(noteOf(key), '1', SENT_SECONDS);
+    if (sent.size) console.warn(`[LojaRL] ${sent.size} destino(s) já tinham recebido a rotação ${check.fingerprint}: só a confirmação foi repetida.`);
+    if (sent.size || done.length) await record([...sent, ...done], []);
     console.log(`[LojaRL] Rotação ${check.fingerprint} publicada: ${result.delivered}/${check.targets.length} destinos.`);
   }
 

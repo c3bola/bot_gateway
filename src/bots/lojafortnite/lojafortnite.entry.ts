@@ -1,6 +1,7 @@
 import { Telegram, Telegraf } from 'telegraf';
 import { apiRequest } from '../../core/api/client';
 import { BotRuntime } from '../../core/api/runtime';
+import { recall, remember } from '../../core/cache';
 import { every, Schedule } from '../../core/jobs/schedule';
 import { messagePerson, sleep } from '../../core/telegram/message';
 import { setupApiBot } from '../fortme/api-bot';
@@ -13,6 +14,8 @@ const CHECK_SECONDS = 60;
 /** A loja, o que entrou depois, o resultado da previsão e a próxima, com folga. */
 const MAX_POSTS = 6;
 const RETRY_MS = 5 * 60_000;
+/** Por quanto tempo uma entrega fica anotada aqui, para não se repetir se a API não conseguir gravá-la. */
+const SENT_SECONDS = 3 * 86_400;
 const MAX_ALERT_ITEMS = 20;
 
 interface Alert { telegramUserId: number; alertIds: number[]; items: { name: string; price: string | null; bundle: string | null; until: string | null }[] }
@@ -37,11 +40,24 @@ export async function runShopCheck(telegram: Telegram, botId: string): Promise<b
     if (post) {
       const { kind, shopDate, revision } = post;
       const record = (results: PostResult[]) => {
-        const targets = results.filter(({ ok, permanent }) => ok || permanent).map(({ key, messageId, fileStatus }) => ({ key, messageId: messageId ?? null, fileStatus: fileStatus ?? null }));
+        const targets = results.filter(({ ok, permanent }) => ok || permanent).map(({ key, messageId, fileStatus }) => ({ key, ...(messageId ? { messageId } : {}), ...(fileStatus ? { fileStatus } : {}) }));
         return targets.length ? report({ post: { kind, shopDate, revision, targets } }) : undefined;
       };
-      const results = await deliverShopPost(telegram, post, async (posted) => { await record(posted); });
-      if (post.fileMode !== 'off') await record(results);
+      const noteOf = (key: string) => `post:${botId}:${kind}:${shopDate}:${revision}:${key}`;
+      const sent: PostResult[] = [];
+      for (const { key } of post.targets) {
+        const messageId = await recall(noteOf(key));
+        if (messageId) sent.push({ key, ok: true, messageId: Number(messageId) });
+      }
+      if (sent.length) console.warn(`[Loja Fortnite] ${kind} de ${shopDate} já tinha saído em ${sent.length} destino(s): só a confirmação é repetida.`);
+      let isRecorded = false;
+      const fresh = await deliverShopPost(telegram, { ...post, targets: post.targets.filter(({ key }) => !sent.some((item) => item.key === key)) }, async (posted) => {
+        // Antes de confirmar: se a API recusar a confirmação, a próxima conferência não publica outra vez.
+        for (const { key, ok, permanent, messageId } of posted) if (ok || permanent) await remember(noteOf(key), String(messageId ?? 0), SENT_SECONDS);
+        isRecorded = await Promise.resolve(record([...sent, ...posted])).then(() => true, () => false);
+      });
+      const results = [...sent, ...fresh];
+      if (post.fileMode !== 'off' || !isRecorded) await record(results);
       isComplete = results.every(({ ok, permanent }) => ok || permanent);
       console.log(`[Loja Fortnite] ${kind} de ${shopDate} publicada: ${results.filter(({ ok }) => ok).length}/${post.targets.length} destinos.`);
     }
@@ -64,7 +80,12 @@ export function setupLojafortnite(bot: Telegraf, runtime: BotRuntime): Schedule[
   let retryAt = 0;
   return [every(CHECK_SECONDS, `lojafortnite:${runtime.botId}`, async () => {
     if (Date.now() < retryAt) return;
-    // Cada tentativa desenha tudo de novo: uma falha do Telegram espera um pouco.
-    if (!await runShopCheck(bot.telegram, runtime.botId)) retryAt = Date.now() + RETRY_MS;
+    let isComplete = false;
+    try {
+      isComplete = await runShopCheck(bot.telegram, runtime.botId);
+    } finally {
+      // Cada tentativa desenha tudo de novo: uma falha do Telegram ou da API espera um pouco.
+      if (!isComplete) retryAt = Date.now() + RETRY_MS;
+    }
   }, 30)];
 }

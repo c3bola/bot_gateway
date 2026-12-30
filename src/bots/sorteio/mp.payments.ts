@@ -91,7 +91,7 @@ export async function notifyMercadoPagoPix(
       sorteioBot.telegraf.telegram,
       payload.user.telegramId,
       `💳 <b>Pagamento PIX detectado!</b>\n\n`
-      + `Com base nos seus dados cadastrados, identificamos um pagamento no valor de <b>${formatMoney(payload.amount)}</b>.\n\n`
+      + `Reconhecemos um PIX seu no valor de <b>${formatMoney(payload.amount)}</b>.\n\n`
       + '⚠️ Este valor não se encaixa automaticamente em 1 mês dos planos disponíveis.\n'
       + 'Toque no botão abaixo para falar com um administrador e definir seu plano:',
       keyboard([[button('👤 Falar com adm', `mp_adm_${payload.paymentRecordId}`)]]),
@@ -103,7 +103,7 @@ export async function notifyMercadoPagoPix(
     sorteioBot.telegraf.telegram,
     payload.user.telegramId,
     `💳 <b>Pagamento PIX detectado!</b>\n\n`
-    + `Com base nos seus dados cadastrados, identificamos um pagamento no valor de <b>${formatMoney(payload.amount)}</b>.\n\n`
+    + `Reconhecemos um PIX seu no valor de <b>${formatMoney(payload.amount)}</b>.\n\n`
     + (!options.length ? '👇 Este valor serve para um upgrade do seu plano. ' : `👇 Abaixo estão ${options.length === 1 ? 'a opção de plano disponível' : `as ${options.length} opções de planos disponíveis`} para esse valor. `)
     + 'Escolha a desejada ou toque em <b>Falar com adm</b>:',
   );
@@ -141,7 +141,7 @@ export async function notifyMercadoPagoUnmatched(
   payload: MercadoPagoUnmatchedPayload,
 ): Promise<{ supportAlerted: boolean }> {
   const title = payload.status === 'refunded' ? '↩️ <b>PIX devolvido ou contestado no Mercado Pago</b>' : payload.status === 'ambiguous'
-    ? '⚠️ <b>PIX recebido no Mercado Pago com cadastro ambíguo</b>'
+    ? '⚠️ <b>PIX recebido no Mercado Pago que pode ser de mais de uma pessoa</b>'
     : '⚠️ <b>PIX recebido no Mercado Pago sem usuário identificado</b>';
   const html = `${title}\n\n`
     + `💰 <b>Valor:</b> ${formatMoney(payload.amount)}\n`
