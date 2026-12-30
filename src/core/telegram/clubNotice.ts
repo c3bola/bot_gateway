@@ -14,27 +14,8 @@ const INVITE_DAYS = 7;
 export const daysLeft = (date: string): number => Math.round((Date.parse(date) - Date.parse(saoPauloNow().date)) / DAY_MS);
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
-/** Os nomes repetem os da API (`BENEFIT_DESCRIPTIONS`), que os sites mostram sem emoji: mude os dois juntos. */
-const BENEFITS: [keyof ClubRights['benefits'], string][] = [
-  ['acoesPromocionais', '🎁 Sorteios especiais'], ['tagCustomizada', '🏷 Tag personalizada nos grupos'], ['bypassSlowMode', '⚡️ Sem espera no modo lento'],
-  ['falarGrupoFechado', '🔓 Falar mesmo com o grupo fechado'], ['opinarDecisoes', '🗳 Opinar em decisões da comunidade'], ['votarBan', '🔨 Votar em banimentos'],
-  ['publicarCombos', '🎨 Publicar combos no Elementário'],
-];
-
-type PlanRights = Pick<ClubRights, 'subscriptionId' | 'expiresAt' | 'cycleStart' | 'renewsAt' | 'benefits' | 'group' | 'channel' | 'cardQuota'>;
-
-/** O que o plano da pessoa dá, uma linha por benefício. A lista dos sites (`planPerks`, na API) segue as mesmas regras: mude as duas juntas. */
-export function benefitLines({ subscriptionId, expiresAt, cycleStart, renewsAt, benefits, group, channel, cardQuota }: PlanRights): string[] {
-  const days = Math.round((Date.parse(renewsAt) - Date.parse(cycleStart)) / DAY_MS);
-  // As cotas de um Super Admin sem assinatura são do mês; no último ciclo de uma assinatura não há o que renovar.
-  const cycle = `${subscriptionId ? `a cada ${days} dias` : 'por mês'}${expiresAt && renewsAt > expiresAt ? '' : ` (renovam em ${formatDate(renewsAt)})`}`;
-  return [
-    ...(benefits.divulgacao && group.limit ? [`📢 ${plural(group.limit, 'divulgação', 'divulgações')} nos grupos ${cycle}`] : []),
-    ...(benefits.divulgacao && channel.limit ? [`📰 ${plural(channel.limit, 'divulgação', 'divulgações')} no canal de notícias ${cycle}`] : []),
-    ...BENEFITS.filter(([key]) => benefits[key]).map(([, label]) => label),
-    ...(cardQuota ? [`🃏 ${plural(cardQuota, 'skin', 'skins')} do Clube por mês no FortCards`] : []),
-  ];
-}
+/** O que o plano da pessoa dá, uma linha por benefício. Os nomes são escritos no painel, e a API monta a lista: é a mesma dos sites. */
+export const benefitLines = ({ perks = [] }: Pick<ClubRights, 'perks'>): string[] => perks.map(({ icon, name }) => `${icon} ${esc(name)}`);
 
 /** Quem já está no grupo do Clubinho recebe o endereço dele; quem não está, um convite que só serve para uma entrada. */
 export async function clubGroupButtons(userId: number): Promise<{ text: string; url: string }[]> {

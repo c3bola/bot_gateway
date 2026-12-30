@@ -124,11 +124,7 @@ const quotaLines = (rights: ClubRights | null): string => [
 function planLines(plans: ClubPlan[]): string {
   const priced = plans.filter((plan) => plan.monthlyPrice !== null);
   if (priced.length < 2) return '';
-  const list = new Intl.ListFormat('pt-BR');
-  const extras = (plan: ClubPlan) => list.format([
-    plan.groupQuota ? `${plan.groupQuota} divulgações nos grupos` : '', plan.channelQuota ? `${plan.channelQuota} no canal de notícias` : '',
-    plan.cardQuota && plan.benefits.receberCards ? `${plan.cardQuota} ${plan.cardQuota === 1 ? 'skin' : 'skins'} do Clube por mês no FortCards` : '',
-  ].filter(Boolean));
+  const extras = (plan: ClubPlan) => new Intl.ListFormat('pt-BR').format((plan.quotas ?? []).map(esc));
   return `📦 <b>Planos</b>\n${priced.map((plan) => `• ${esc(plan.name)}: ${formatMoney(plan.monthlyPrice!)}/mês${extras(plan) ? ` (${extras(plan)})` : ''}`).join('\n')}`;
 }
 
