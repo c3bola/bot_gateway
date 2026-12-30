@@ -964,6 +964,7 @@ describe('bots com a API', { skip }, () => {
       assert.deepEqual((await test('fortcards', 'log')).senders, ['2'], 'o FortCards só tem erros, e eles saem pelo registrador');
       assert.deepEqual((await test('guardaoi', 'log')).senders, ['1']);
       assert.deepEqual((await test('guardaoi', 'log:erro')).senders, ['2']);
+      assert.deepEqual((await test('guardaoi', 'log:deploy')).senders, ['2'], 'o deploy.sh também envia pelo registrador');
       harness.telegram.failures.push({ method: 'sendMessage', code: 400, description: 'Bad Request: chat not found' });
       const refused = await test('fortcards', 'log:erro');
       assert.deepEqual([refused.status, /registrador.*não está nesse grupo/.test(refused.message)], [502, true]);

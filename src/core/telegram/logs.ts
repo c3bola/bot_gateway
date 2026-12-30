@@ -88,7 +88,7 @@ function whyRefused(error: unknown, sender: string): string {
 
 /** Teste pedido no painel: usa o mesmo destino e o mesmo bot que publicariam o log de verdade. */
 export async function testLog(own: Telegram, runtime: BotRuntime, purpose: string, kind: string): Promise<SentLog> {
-  const byLogger = loggerTelegram && (purpose === 'log:erro' || (purpose === 'log' && !WITH_OWN_LOGS.includes(kind)));
+  const byLogger = loggerTelegram && (['log:erro', 'log:deploy'].includes(purpose) || (purpose === 'log' && !WITH_OWN_LOGS.includes(kind)));
   const telegram = byLogger ? loggerTelegram : own;
   await runtime.forget('channels');
   const channel = await runtime.channel(...(purpose.startsWith('log') ? [purpose, 'log'] : [purpose]));
@@ -99,7 +99,7 @@ export async function testLog(own: Telegram, runtime: BotRuntime, purpose: strin
       sendExtra({ threadId: channel.threadId ?? undefined })));
     return { chatId: channel.chatId, messageId: sent.message_id };
   } catch (error) {
-    const sender = byLogger ? 'O bot registrador (LOGGER_BOT_TOKEN), que publica os erros,' : 'O bot';
+    const sender = byLogger ? 'O bot registrador (LOGGER_BOT_TOKEN), que publica os erros e os deploys,' : 'O bot';
     throw Object.assign(new Error(whyRefused(error, sender)), { statusCode: 502 });
   }
 }
