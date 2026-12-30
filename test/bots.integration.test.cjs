@@ -241,21 +241,11 @@ describe('bots com a API', { skip }, () => {
       assert.match(textOf(seen[0]), /dados seus/);
     });
 
-    it('a dica do cadastro tem um botão que a desliga, e a escolha fica guardada', async () => {
+    it('não manda dica de cadastro a quem interage, e o botão das antigas ainda responde', async () => {
       const dora = person(8, 'Dora');
-      const isTip = (call) => /depois de pagar o Clubinho, me envie aqui/.test(textOf(call));
-      const interact = async () => {
-        // Sem esperar o intervalo entre duas dicas.
-        harness.store.delete(`fnbr:once:mp-nudge:sorteio:${dora.id}`);
-        return (await say(bots.sorteio, chatOf(dora), dora, '/pix')).filter(isTip);
-      };
-      const [tip] = await interact();
-      assert.equal(tip.payload.chat_id, dora.id);
-      assert.deepEqual(tip.payload.reply_markup.inline_keyboard.flat().map((item) => item.callback_data), ['mp_reg_start', 'mp_tip_off']);
-      assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, 'mp_tip_off')), /Não vou mais avisar/);
-      assert.deepEqual(await interact(), []);
-      assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, 'mp_tip_on')), /depois de pagar o Clubinho/);
-      assert.equal((await interact()).length, 1);
+      const isTip = (call) => /ID da transação/.test(textOf(call)) && /Dica/.test(textOf(call));
+      for (const command of ['/pix', '/assinatura']) assert.deepEqual((await say(bots.sorteio, chatOf(dora), dora, command)).filter(isTip), []);
+      for (const data of ['mp_tip_off', 'mp_tip_on']) assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, data)), /não existe mais/);
     });
 
     it('responde aos comandos ativos da comunidade e ignora comandos admin removidos', async () => {

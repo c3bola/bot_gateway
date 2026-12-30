@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-30",
+  "title": "Bot do sorteio sem pedidos de cadastro",
+  "summary": "O bot deixou de mandar mensagens no privado sobre um cadastro que não existe mais.",
+  "version": "1.12.1",
+  "fixes": [
+    {
+      "title": "Sem dica de cadastro no privado",
+      "before": "Quem usava o bot do sorteio sem ter uma conta de Pix reconhecida recebia no privado uma dica que levava ao /cadastro, e ela podia se repetir a cada 10 minutos.",
+      "now": "O bot não manda mais essa dica. Os botões das mensagens antigas respondem que o aviso não existe mais."
+    }
+  ],
+  "todo": [
+    "O comando /cadastro continua ativo: hoje ele só explica como enviar o ID da transação do Pix. Se o nome confundir as pessoas, decida se ele deve ser desativado no painel."
+  ]
+}

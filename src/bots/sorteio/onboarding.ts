@@ -6,17 +6,14 @@ import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { respond } from '../../core/telegram/customCommands';
 import { esc, formatMoney, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { button, editHtml, IncomingMessage, isPrivateChat, keyboard, mediaOf, messageOf, privateLink, repliedMessage, replyHtml, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
-import { hasPixId } from './mp.registration';
+import { button, editHtml, IncomingMessage, isPrivateChat, keyboard, mediaOf, privateLink, repliedMessage, replyHtml, toUser, withRetry } from '../../core/telegram/message';
 
-/** Intervalo mínimo entre duas dicas para a mesma pessoa: junta as interações seguidas numa só. */
-export const NUDGE_SECONDS = 10 * 60;
 const RECEIPT_WAIT_SECONDS = 10 * 60;
 const PERIODS = [['mensal', 1], ['trimestral', 3], ['semestral', 6], ['anual', 12]] as const;
 
-const NUDGE = '💡 <b>Dica:</b> depois de pagar o Clubinho, me envie aqui o <b>ID da transação</b> do comprovante e a sua assinatura é liberada <b>na hora</b>, sem esperar um administrador. É só na primeira vez. Veja como em /cadastro.';
+/** Só entra na resposta de quem acabou de enviar um comprovante. */
+const RECEIPT_TIP = '💡 <b>Dica:</b> se você me enviar aqui o <b>ID da transação</b> do comprovante, a sua assinatura é liberada <b>na hora</b>, sem esperar um administrador. É só na primeira vez.';
 const registerButton = () => keyboard([[button('🤖 Como liberar sozinho', 'mp_reg_start')]]);
-const nudgeButtons = () => keyboard([[button('🤖 Como liberar sozinho', 'mp_reg_start')], [button('🔕 Não avisar mais', 'mp_tip_off')]]);
 
 /** Preço de cada plano por período; sem planos com preço, o valor mínimo do Clubinho. */
 export function planTable(plans: ClubPlan[], baseValue: number): string {
@@ -72,7 +69,7 @@ async function submitReceipt(ctx: Context, runtime: BotRuntime, receipt: Incomin
     + `<b>🤖 Conta já reconhecida:</b> ${isLinked ? 'sim (o PIX pode ter vindo de outra)' : 'não'}\n\n`
     + 'Para liberar: encaminhe o comprovante acima para mim no privado e responda a ele com <code>/sub</code> ou <code>/sub meses#valor</code>.',
     undefined, { actorId: user.id, summary: `Comprovante enviado por ${user.firstName}` });
-  await respond(ctx, runtime, 'comprovante/sent', { tip: isLinked ? '' : NUDGE }, isLinked ? undefined : registerButton());
+  await respond(ctx, runtime, 'comprovante/sent', { tip: isLinked ? '' : RECEIPT_TIP }, isLinked ? undefined : registerButton());
 }
 
 /** A próxima foto ou arquivo que a pessoa enviar no privado é o comprovante. */
@@ -106,42 +103,9 @@ export async function handleReceiptMessage(ctx: Context, runtime: BotRuntime, me
   return true;
 }
 
-/** O botão da dica que a desliga, e o que a liga de novo. A escolha fica no banco e vale também nas cópias do bot. */
-export function registerReminderButtons(bot: Telegraf, runtime: BotRuntime): void {
-  registerAction(bot, runtime, /^mp_tip_off$/, 'community', async (ctx) => {
-    await runtime.setRegistrationReminders(toUser(ctx.from!), false);
-    await editHtml(ctx, '🔕 <b>Pronto!</b> Não vou mais avisar sobre a liberação automática.\n\nSe mudar de ideia, use /cadastro quando quiser.', keyboard([[button('🔔 Voltar a avisar', 'mp_tip_on')]]));
-  });
-  registerAction(bot, runtime, /^mp_tip_on$/, 'community', async (ctx) => {
-    await runtime.setRegistrationReminders(toUser(ctx.from!), true);
-    await editHtml(ctx, NUDGE, nudgeButtons());
-  });
-}
-
-/** O que não leva a dica: o próprio cadastro e o que já explica como fazê-lo. */
-const SKIP = /^\/(start|cadastro|cadastropix|cadastro_pix|comprovante|recibo)\b/i;
-
-/**
- * Depois de cada interação com o bot, quem ainda não tem uma conta reconhecida recebe no privado a dica de como liberar sozinho.
- * Interações seguidas dentro de alguns minutos geram uma dica só, e quem a desligou não recebe mais.
- */
-export function nudgeRegistration(bot: Telegraf, runtime: BotRuntime): void {
-  bot.use(async (ctx, next) => {
-    await next();
-    const user = ctx.from;
-    if (!user || user.is_bot || (!ctx.message && !ctx.callbackQuery) || ctx.state.isForAnotherBot) return;
-    const message = messageOf(ctx);
-    const text = message?.text ?? message?.caption ?? '';
-    if (SKIP.test(text) || hasPixId(text)) return;
-    const data = ctx.callbackQuery && 'data' in ctx.callbackQuery ? ctx.callbackQuery.data : '';
-    if (data.startsWith('mp_')) return;
-    try {
-      if (!await once(`mp-nudge:${runtime.botId}:${user.id}`, NUDGE_SECONDS)) return;
-      const { accounts, remindersEnabled } = await runtime.registrationStatus(user.id);
-      if (accounts.length || !remindersEnabled) return;
-      await sendPrivate(ctx.telegram, user.id, NUDGE, nudgeButtons());
-    } catch (error) {
-      console.warn('[Liberação] A dica não foi enviada:', error instanceof Error ? error.message : error);
-    }
+/** Os botões da dica que o bot mandava sozinho no privado continuam nas conversas antigas. */
+export function registerOldTipButtons(bot: Telegraf, runtime: BotRuntime): void {
+  registerAction(bot, runtime, /^mp_tip_(?:off|on)$/, 'community', async (ctx) => {
+    await editHtml(ctx, '🔕 <b>Este aviso não existe mais.</b>\n\nNenhum cadastro é necessário. Para assinar o Clubinho, use /pix.');
   });
 }
