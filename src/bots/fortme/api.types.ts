@@ -30,7 +30,8 @@ export interface ReplyMarkup { inline_keyboard: { text: string; callback_data?: 
 export type MediaKind = 'photo' | 'video' | 'animation' | 'document';
 
 export interface FortmeResponse {
-  type: 'text' | MediaKind | 'temporary_message' | 'none';
+  /** `widget`: sempre uma mensagem nova, no privado. O código vai em `text` e o que se lê embaixo, em `caption`. */
+  type: 'text' | MediaKind | 'widget' | 'temporary_message' | 'none';
   /** Botões: editar a mensagem (padrão), trocá-la por uma nova pública ou apagá-la. */
   action?: 'edit' | 'replace' | 'delete';
   text?: string;
@@ -38,6 +39,8 @@ export interface FortmeResponse {
   fileId?: string;
   fileUrl?: string;
   fileName?: string;
+  /** Altura do widget. */
+  height?: number;
   replyToMessageId?: number;
   /** Em grupos, só a pessoa que usou o comando vê a mensagem. */
   ephemeral?: boolean;

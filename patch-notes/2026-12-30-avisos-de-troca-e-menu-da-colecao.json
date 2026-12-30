@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-30",
+  "title": "Avisos de troca com imagem e botões, e a Coleção de Cards no menu",
+  "summary": "Os avisos de troca chegam no privado com a imagem das skins e botões coloridos, a missão de conectar a Twitch passa a exigir a Twitch, e cada parte da Coleção de Cards tem a sua página no menu.",
+  "version": "1.13.0",
+  "fixes": [
+    {
+      "title": "Aviso com imagem recusada",
+      "now": "Se o Telegram recusar a imagem de um aviso, o texto e os botões chegam mesmo assim."
+    }
+  ]
+}

@@ -6,6 +6,48 @@ before(() => harness.start({ FNBR_API_BASE_URL: 'http://127.0.0.1:9/api/v1' }));
 after(harness.stop);
 beforeEach(() => { harness.store.clear(); harness.takeCalls(); });
 
+describe('avisos no privado e widgets', () => {
+  const { Telegraf } = require('telegraf');
+  const bot = () => new Telegraf('1:token', { telegram: { apiRoot: process.env.TELEGRAM_API_ROOT, webhookReply: false } });
+  const buttons = [[{ text: '✅ Aceitar', callback_data: 'fc_ok_1', style: 'success' }, { text: '❌ Recusar', callback_data: 'fc_no_1', style: 'danger' }]];
+  const link = { text: 'Abrir', url: 'https://fortcards.me' };
+  const json = (value) => typeof value === 'string' ? JSON.parse(value) : value;
+
+  it('manda a foto da troca com os botões coloridos e devolve o arquivo', async () => {
+    const { messagePerson } = require('../dist/core/telegram/message.js');
+    const { telegram } = bot();
+    assert.deepEqual(await messagePerson(telegram, 7, '<b>Oi</b>', { link, buttons, photo: { source: Buffer.from('x'), filename: 'troca.jpg' } }), { sent: true, fileId: 'foto-enviada' });
+    const [{ method, payload }] = harness.takeCalls();
+    assert.deepEqual([method, payload.caption, json(payload.reply_markup).inline_keyboard], ['sendPhoto', '<b>Oi</b>', [...buttons, [link]]]);
+  });
+
+  it('uma foto recusada não cala o aviso, e um bloqueio não tenta de novo', async () => {
+    const { messagePerson } = require('../dist/core/telegram/message.js');
+    const { telegram } = bot();
+    harness.telegram.failures.push({ method: 'sendPhoto', code: 400, description: 'Bad Request: wrong file identifier' });
+    assert.deepEqual(await messagePerson(telegram, 7, 'Oi', { buttons, photo: 'velho' }), { sent: true });
+    assert.deepEqual(harness.takeCalls().map((call) => call.method), ['sendPhoto', 'sendMessage']);
+    harness.telegram.failures.push({ method: 'sendPhoto', code: 403, description: 'Forbidden: bot was blocked by the user' });
+    assert.equal((await messagePerson(telegram, 7, 'Oi', { photo: 'x' })).permanent, true);
+    assert.deepEqual(harness.takeCalls().map((call) => call.method), ['sendPhoto']);
+  });
+
+  it('o widget sai como mensagem nova, sem mexer no menu, e a recusa é mostrada', async () => {
+    const { applyToMessage } = require('../dist/bots/fortme/telegram.response.js');
+    const { telegram } = bot();
+    const ctx = { telegram, from: { id: 7 }, chat: { id: 7, type: 'private' }, callbackQuery: { id: '1', message: { message_id: 5, chat: { id: 7 }, text: 'menu' } }, answerCbQuery: async () => true };
+    const widget = { type: 'widget', text: '<div>oi</div>', height: 520, caption: 'Legenda' };
+    await applyToMessage(ctx, widget);
+    const [{ method, payload }, ...others] = harness.takeCalls();
+    assert.deepEqual([method, json(payload.html === undefined ? 'null' : JSON.stringify(payload.html)), Number(payload.height), payload.caption, others.length], ['sendWidget', '<div>oi</div>', 520, 'Legenda', 0]);
+    harness.telegram.failures.push({ method: 'sendWidget', code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_TOO_LARGE' });
+    await applyToMessage(ctx, widget);
+    const calls = harness.takeCalls();
+    assert.deepEqual(calls.map((call) => call.method), ['sendWidget', 'sendMessage']);
+    assert.match(calls[1].payload.text, /TOO_LARGE/);
+  });
+});
+
 describe('leitura do que os administradores digitam', () => {
   const load = () => require('../dist/bots/sorteio/parse.js');
 

@@ -131,10 +131,30 @@ export function sendPrivate(telegram: Telegram, userId: number, html: string, ma
   return withRetry(() => telegram.sendMessage(userId, html, sendExtra({ markup }))).then(() => true, () => false);
 }
 
+export interface PersonMessage {
+  link?: { text: string; url: string };
+  /** Botões acima do link, com a cor que a API escolheu. */
+  buttons?: InlineKeyboardButton[][];
+  photo?: string | { source: Buffer; filename?: string };
+}
+/** `fileId`: a foto enviada, para a API reaproveitar. */
+export interface PersonDelivery { sent: boolean; fileId?: string; permanent?: boolean; retryAfter?: number; error?: string }
+
 /** Aviso privado com o motivo da recusa. Sem espera aqui: quem pediu decide quando repetir. */
-export async function messagePerson(telegram: Telegram, userId: number, html: string, link?: { text: string; url: string }): Promise<{ sent: boolean; permanent?: boolean; retryAfter?: number; error?: string }> {
+export async function messagePerson(telegram: Telegram, userId: number, html: string, { link, buttons = [], photo }: PersonMessage = {}): Promise<PersonDelivery> {
+  const rows = [...buttons, ...(link ? [[link]] : [])];
+  const extra = sendExtra({ markup: rows.length ? keyboard(rows) : undefined });
   try {
-    await telegram.sendMessage(userId, html, sendExtra({ markup: link && keyboard([[link]]) }));
+    if (photo) {
+      try {
+        const sent = await telegram.sendPhoto(userId, photo, { caption: html, parse_mode: extra.parse_mode, reply_markup: extra.reply_markup });
+        return { sent: true, fileId: sent.photo.at(-1)?.file_id };
+      } catch (error) {
+        // Uma foto recusada não pode calar o aviso: ele sai só com o texto.
+        if (!(error instanceof TelegramError && error.code === 400)) throw error;
+      }
+    }
+    await telegram.sendMessage(userId, html, extra);
     return { sent: true };
   } catch (error) {
     if (!(error instanceof TelegramError)) return { sent: false, error: 'Falha de comunicação com o Telegram.' };

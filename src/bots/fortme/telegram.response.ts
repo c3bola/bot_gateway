@@ -1,4 +1,5 @@
-import { Context, Telegram } from 'telegraf';
+import { Context, Telegram, TelegramError } from 'telegraf';
+import { esc } from '../../core/telegram/html';
 import { IncomingMessage, isNotModified, isPermanent, messageOf, repliedMessage, sleep, threadOf } from '../../core/telegram/message';
 import { DirectMessage, FortmeResponse } from './api.types';
 import { edit, MessageRef, Outgoing, remove, resolveFile, send, SentMessage, Target } from './telegram.sender';
@@ -6,6 +7,7 @@ import { edit, MessageRef, Outgoing, remove, resolveFile, send, SentMessage, Tar
 async function toOutgoing(response: FortmeResponse | DirectMessage): Promise<Outgoing> {
   const type = !response.type || response.type === 'temporary_message' || response.type === 'none' ? 'text' : response.type;
   const caption = 'caption' in response ? response.caption : undefined;
+  if (type === 'widget') return { type, html: response.text, height: 'height' in response ? response.height : undefined, text: caption, parseMode: response.parseMode, markup: response.replyMarkup };
   return {
     type, text: type === 'text' ? response.text : caption ?? response.text, file: type === 'text' ? undefined : await resolveFile(response),
     parseMode: response.parseMode, markup: response.replyMarkup,
@@ -50,6 +52,14 @@ export async function applyToMessage(ctx: Context, response: FortmeResponse): Pr
 
   const content = await toOutgoing(response);
   const target = targetOf(ctx, response);
+  if (content.type === 'widget') {
+    // O menu continua aberto. O botão já foi respondido, então a recusa do Telegram precisa virar mensagem.
+    await send(ctx.telegram, target, content).catch(async (error) => {
+      if (!(error instanceof TelegramError)) throw error;
+      await send(ctx.telegram, target, { type: 'text', text: `⚠️ O Telegram recusou a animação: <code>${esc(error.description)}</code>` });
+    });
+    return;
+  }
   if (response.action !== 'replace') {
     // Um menu visível só para a pessoa continua assim quando precisa ser reenviado.
     if (ref.ephemeralId) target.receiverUserId = ref.userId;

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'util';
 import { FastifyInstance, FastifyReply } from 'fastify';
 import { checkChats } from '../bots/fortcards/membership';
+import { resolveFile } from '../bots/fortme/telegram.sender';
 import { deliverShopPost, ShopPost } from '../bots/lojafortnite/lojafortnite.delivery';
 import { deliverLojarlShopPost, LojarlPostPayload } from '../bots/lojarl/lojarl.entry';
 import { applyModeration, ModerationOrder } from '../bots/guardaoi/moderation.actions';
@@ -18,10 +19,14 @@ import { BotRuntimeStatus, RunningBot } from './running';
 import { leaveEverywhere } from './telegram/blockedChats';
 import { notifyFromPanel } from './telegram/clubNotice';
 import { syncAllClub, syncClubGroup, syncClubMember } from './telegram/clubTitle';
-import { messagePerson } from './telegram/message';
+import { messagePerson, PersonMessage } from './telegram/message';
 import { editLog, LogEdit, sendLog, testLog } from './telegram/logs';
 import { reconcilePresence } from './telegram/presence';
 import { createTopic } from './telegram/topics';
+
+/** `photo`: um arquivo que já está no Telegram, um endereço da API ou a imagem em base64. */
+interface PlayerMessage extends Omit<PersonMessage, 'photo'> { userId: number; text: string; photo?: { fileId?: string; fileUrl?: string; image?: string } }
+const photoOf = async ({ image, ...file }: NonNullable<PlayerMessage['photo']>) => image ? { source: Buffer.from(image, 'base64'), filename: 'troca.jpg' } : resolveFile(file);
 
 interface InvalidateBody {
   botId?: string;
@@ -86,9 +91,11 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     });
 
     // Aviso no privado de uma pessoa. A recusa do Telegram volta na resposta, para a API saber se vale tentar de novo.
-    routes.post<{ Params: { botId: string }; Body: { userId: number; text: string; link?: { text: string; url: string } } }>('/internal/bots/:botId/message', async (request, reply) => {
+    routes.post<{ Params: { botId: string }; Body: PlayerMessage }>('/internal/bots/:botId/message', { bodyLimit: 15 * 1024 * 1024 }, async (request, reply) => {
       const bot = bots.get(request.params.botId);
-      return bot ? messagePerson(bot.telegraf.telegram, request.body.userId, request.body.text, request.body.link) : unavailable(reply, request.params.botId);
+      if (!bot) return unavailable(reply, request.params.botId);
+      const { userId, text, link, buttons, photo } = request.body;
+      return messagePerson(bot.telegraf.telegram, userId, text, { link, buttons, photo: photo && await photoOf(photo).catch((error) => { request.log.warn(error, 'O aviso vai sem a imagem'); return undefined; }) });
     });
 
     // As imagens vêm no corpo, que passa do limite padrão de 1 MB.
