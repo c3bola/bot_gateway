@@ -594,3 +594,29 @@ describe('benefícios do Clubinho', () => {
     assert.deepEqual(benefitLines({}), []);
   });
 });
+
+describe('botão fora do prazo', () => {
+  const press = async (description) => {
+    const { Telegraf, TelegramError } = require('telegraf');
+    const { toleratesLateAnswers } = require('../dist/core/telegram/commands.js');
+    const bot = new Telegraf('1:a');
+    bot.botInfo = { id: 1, is_bot: true, first_name: 'Bot', username: 'bot' };
+    // Cada atualização tem o seu próprio cliente do Telegram.
+    bot.use((ctx, next) => { ctx.telegram.callApi = async () => { throw new TelegramError({ error_code: 400, description }); }; return next(); });
+    const failures = [];
+    bot.catch((error) => failures.push(error.description));
+    let hasContinued = false;
+    toleratesLateAnswers(bot);
+    bot.action('x', async (ctx) => { await ctx.answerCbQuery('Pronto'); hasContinued = true; });
+    await bot.handleUpdate({ update_id: 1, callback_query: { id: '1', from: { id: 2, is_bot: false, first_name: 'Ana' }, chat_instance: '1', data: 'x' } });
+    return { failures, hasContinued };
+  };
+
+  it('não vira erro nem interrompe a ação', async () => {
+    assert.deepEqual(await press('Bad Request: query is too old and response timeout expired or query ID is invalid'), { failures: [], hasContinued: true });
+  });
+
+  it('mantém os outros erros', async () => {
+    assert.deepEqual(await press('Bad Request: outro'), { failures: ['Bad Request: outro'], hasContinued: false });
+  });
+});

@@ -18,6 +18,7 @@ import { ActiveBot, botRepository } from './repositories/BotRepository';
 import { BotKind, BotRuntimeStatus, runningBots, RunningBot } from './running';
 import { registerTopics } from './telegram/topics';
 import { registerBlockedChats } from './telegram/blockedChats';
+import { toleratesLateAnswers } from './telegram/commands';
 import { registerLifecycle } from './telegram/lifecycle';
 import { reportError } from './telegram/logs';
 import { presenceSchedules } from './telegram/presence';
@@ -97,6 +98,7 @@ export class BotRegistry {
     const runtime = new BotRuntime(id, Boolean(source));
     telegraf.catch((error, ctx) => reportError(telegraf, runtime, error, { updateType: ctx.updateType, chatId: ctx.chat?.id, userId: ctx.from?.id }));
     registerActor(telegraf);
+    toleratesLateAnswers(telegraf);
     registerBlockedChats(telegraf, runtime);
     registerTopics(telegraf, runtime);
     registerLifecycle(telegraf, runtime);

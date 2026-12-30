@@ -101,6 +101,8 @@ export async function editHtml(ctx: Context, html: string, markup?: InlineKeyboa
   });
 }
 
+/** O Telegram só aceita a resposta de um botão por alguns segundos. */
+export const isExpiredQuery = (error: unknown): boolean => error instanceof TelegramError && /query is too old|query ID is invalid/i.test(error.description);
 export const isNotModified = (error: unknown): boolean => error instanceof TelegramError && /message is not modified/i.test(error.description);
 /** Recusa definitiva (bot removido, chat inexistente): repetir não adianta. */
 export const isPermanent = (error: unknown): boolean => error instanceof TelegramError && (error.code === 400 || error.code === 403);

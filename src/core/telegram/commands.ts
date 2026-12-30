@@ -5,7 +5,7 @@ import { BotContext, CommandAccess } from '../api/types';
 import { once } from '../cache';
 import { answerCustomCommand } from './customCommands';
 import { replyOnlyToSender } from './ephemeral';
-import { IncomingMessage, keyboard, messageOf, parseCommand, privateLink, replyHtml, threadOf, toChat, toUser } from './message';
+import { isExpiredQuery, IncomingMessage, keyboard, messageOf, parseCommand, privateLink, replyHtml, threadOf, toChat, toUser } from './message';
 import { replyToCommand } from './replies';
 import { renderTemplate, sendTemplate } from './templates';
 
@@ -107,5 +107,17 @@ export function registerAction(
     } catch (error) {
       await replyWithError(ctx, error);
     }
+  });
+}
+
+/** Resposta a um botão que passou do prazo, por um bot que reiniciou ou uma API lenta: a pessoa só não vê o aviso, e o resto da ação continua. */
+export function toleratesLateAnswers(bot: Telegraf): void {
+  bot.on('callback_query', (ctx, next) => {
+    const answer = ctx.answerCbQuery.bind(ctx);
+    ctx.answerCbQuery = (...args) => answer(...args).catch((error: unknown) => {
+      if (!isExpiredQuery(error)) throw error;
+      return true;
+    });
+    return next();
   });
 }

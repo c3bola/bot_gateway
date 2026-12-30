@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-30",
+  "title": "Contas ligadas sem restrição e avisos do grupo de logs",
+  "summary": "Telegram, Google e Twitch se ligam livremente à mesma conta, com o Clubinho junto. O resultado dos deploys sai pelo bot registrador, e botões antigos não geram mais erro.",
+  "version": "1.12.2",
+  "fixes": [
+    {
+      "title": "Erro de botão fora do prazo no grupo de logs",
+      "before": "Quando a resposta a um botão demorava, por um reinício ou lentidão, o bot publicava um erro no grupo de logs e parava a ação no meio.",
+      "now": "O bot segue com a ação e nada é publicado. A pessoa só não vê o aviso rápido na tela."
+    }
+  ]
+}
