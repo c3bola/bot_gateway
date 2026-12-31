@@ -182,13 +182,14 @@ export async function restoreClubMember(userId: number): Promise<void> {
   if (rights?.benefits.falarGrupoFechado) await syncClubMember(userId);
 }
 
-/** Tira a pessoa do grupo sem bani-la: ela pode voltar quando assinar. Quem modera de verdade nunca é tocado e conta como `absent`. */
-export async function removeFromGroup(chatId: number, userId: number): Promise<'absent' | 'removed' | 'failed'> {
+/** Tira a pessoa do grupo sem bani-la: ela pode voltar quando assinar. Quem modera de verdade nunca é tocado e conta como `admin`. */
+export async function removeFromGroup(chatId: number, userId: number): Promise<'absent' | 'admin' | 'removed' | 'failed'> {
   for (const { telegraf: { telegram }, runtime } of activeBots()) {
     if (!(await runtime.communities()).some((item) => item.chatId === chatId)) continue;
     try {
       const member = await fetchMember(telegram, chatId, userId);
-      if (isAbsent(member) || member!.status === 'creator' || (member!.status === 'administrator' && !isTitleOnly(member!))) return 'absent';
+      if (isAbsent(member)) return 'absent';
+      if (member!.status === 'creator' || (member!.status === 'administrator' && !isTitleOnly(member!))) return 'admin';
       await demoteIn(telegram, chatId, userId);
       await withRetry(() => telegram.banChatMember(chatId, userId));
       await withRetry(() => telegram.unbanChatMember(chatId, userId));

@@ -66,6 +66,21 @@ export async function clubConfirmation(runtime: BotRuntime, userId: number, extr
   return { html, markup: buttons.length ? keyboard(buttons.map((item) => [item])) : undefined };
 }
 
+/**
+ * Quem foi desbanido está fora dos grupos e não vê aviso nenhum neles: a mensagem vai no privado, com o convite do Clubinho para quem
+ * assina. Sai pelo primeiro bot que a pessoa já iniciou. Falso quando nenhum pôde entregar.
+ */
+export async function notifyUnbanned(userId: number, groupName: string | null): Promise<boolean> {
+  const senders = ['guardaoi', 'sorteio'].flatMap((kind) => activeBots().filter((bot) => bot.kind === kind));
+  const rights = await senders[0]?.runtime.clubRights(userId).catch(() => null);
+  const isBack = Boolean(rights && !rights.isSuspended);
+  const buttons = isBack ? await clubGroupButtons(userId) : [];
+  const html = [`🔓 <b>O seu banimento foi retirado</b>`, '', groupName ? `Você já pode voltar a <b>${esc(groupName)}</b>.` : 'Você já pode voltar aos grupos da comunidade.',
+    ...(isBack ? ['', '⭐ Os seus benefícios do Clubinho estão valendo de novo.'] : [])].join('\n');
+  for (const { telegraf: { telegram } } of senders) if (await sendPrivate(telegram, userId, html, buttons.length ? keyboard(buttons.map((item) => [item])) : undefined)) return true;
+  return false;
+}
+
 /** No bot, quem registra a escolha do plano é o próprio botão; no site, a equipe fica sabendo por aqui. */
 async function logSiteChoice(telegram: Telegram, runtime: BotRuntime, userId: number): Promise<void> {
   const [[payment], subscribers] = await Promise.all([runtime.payments(userId), runtime.subscribers()]);

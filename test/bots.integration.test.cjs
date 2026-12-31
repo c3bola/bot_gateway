@@ -164,8 +164,11 @@ describe('bots com a API', { skip }, () => {
       assert.ok(!moderated.some((call) => call.payload.chat_id === vip.id && call.method === 'sendMessage'), 'sem boas-vindas para quem sai');
 
       for (const user of [ana, owner]) assert.deepEqual(kicks(await enter(bots.sorteio, user)), [], user.first_name);
+      await bots.sorteio.runtime.saveChannel('log:subscription', staff.id);
       harness.telegram.members.set(`${vip.id}:${outsider.id}`, { status: 'administrator', can_delete_messages: true, user: outsider });
-      assert.deepEqual(kicks(await enter(bots.sorteio, outsider)), [], 'quem modera o grupo fica');
+      const manual = await enter(bots.sorteio, outsider);
+      assert.deepEqual(kicks(manual), [], 'o Telegram não deixa retirar um administrador');
+      assert.match(texts(manual.filter((call) => call.payload.chat_id === staff.id)), /Retire o cargo/, 'a equipe é avisada');
       harness.telegram.members.clear();
       const { clubRights } = bots.sorteio.runtime;
       bots.sorteio.runtime.clubRights = async () => { throw new Error('API fora do ar'); };
@@ -183,7 +186,8 @@ describe('bots com a API', { skip }, () => {
       assert.match(joined[0].payload.text, /está participando/);
       assert.ok(joined[0].payload.text.length <= 200);
       const calls = await say(bots.sorteio, chatOf(bia), bia, '/acoes');
-      assert.match(texts(calls), /Passe &amp; Skin[\s\S]*Você está participando[\s\S]*já ganhou/);
+      assert.match(texts(calls), /Passe &amp; Skin[\s\S]*Você está participando[\s\S]*só você está participando[\s\S]*já ganhou/);
+      assert.doesNotMatch(joined[0].payload.text + texts(calls), /\d×|bônus/i, 'os números da regra ficam no painel');
       assert.match(calls.find((call) => call.payload.reply_markup).payload.reply_markup.inline_keyboard.flat().find((item) => /Passe & Skin/.test(item.text)).url, /\/77$/);
       await bots.sorteio.runtime.cancelGiveaway(open.id);
     });
@@ -330,6 +334,23 @@ describe('bots com a API', { skip }, () => {
       assert.ok(calls.some((call) => call.method === 'banChatMember' && call.payload.user_id === ana.id));
       assert.ok(calls.some((call) => call.payload.chat_id === staff.id && call.payload.message_thread_id === 5 && call.payload.reply_markup));
       assert.ok((await say(bot(), group, owner, `/unban ${ana.id}`)).some((call) => call.method === 'unbanChatMember'));
+    });
+
+    it('quem é desbanido fica sabendo no privado, e só se estava banido', async () => {
+      const lift = (calls) => calls.filter((call) => call.payload.chat_id === ana.id).map(textOf).join();
+      await say(bot(), group, owner, '/ban engano', reply(ana));
+      const undone = await say(bot(), group, owner, `/unban ${ana.id}`);
+      assert.match(lift(undone), /banimento foi retirado/);
+      assert.match(texts(undone), /avisada no privado/);
+      assert.equal(lift(await say(bot(), group, owner, `/unban ${ana.id}`)), '');
+      harness.telegram.members.set(`${group.id}:${ana.id}`, { status: 'kicked', user: ana });
+      assert.match(lift(await say(bot(), group, owner, `/unban ${ana.id}`)), /banimento foi retirado/, 'banida à mão no Telegram');
+      const { applyModeration } = require('../dist/bots/guardaoi/moderation.actions.js');
+      const order = { operation: 'revoke', telegramUserId: ana.id, chatIds: [group.id], by: 'Dona', action: { type: 'ban', groupName: null } };
+      assert.equal((await applyModeration(bot().bot.telegram, bot().runtime, order)).wasBanned, true);
+      harness.telegram.members.clear();
+      assert.deepEqual(await applyModeration(bot().bot.telegram, bot().runtime, order), { failedChatIds: [], log: null, wasBanned: false });
+      harness.takeCalls();
     });
 
     it('não oferece desbanir nem mantém a punição quando o Telegram recusa', async () => {

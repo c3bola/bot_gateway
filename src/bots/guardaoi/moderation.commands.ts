@@ -72,7 +72,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     if (!group) return;
     const target = await targetOf(ctx, group, call);
     if (!target) return replyHtml(ctx, missing);
-    const { released, failed } = await releasePerson(ctx.telegram, runtime, type, target.user.id, ctx.from!.id, group.chatId);
+    const { released, failed, isNotified } = await releasePerson(ctx.telegram, runtime, type, target.user.id, ctx.from!.id, group.chatId);
     if (!released) return replyHtml(ctx, '❌ O Telegram recusou a operação, então a punição continua. Verifique se tenho permissões adequadas.');
     const name = mention(target.user.id, fullName(target.user));
     await sendLog(ctx.telegram, runtime, 'liberacao',
@@ -80,6 +80,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
       undefined, { outcome: 'reverted', chatId: group.chatId, actorId: ctx.from!.id, targetId: target.user.id });
     // Quem volta a falar está no grupo e precisa saber; quem foi desbanido, não.
     await (type === 'mute' ? announceHtml : replyHtml)(ctx, `✅ <b>${done}</b>\n\n👤 <b>Usuário:</b> ${name}\n📋 <b>Grupo:</b> ${esc(group.name)}\n👮 <b>Por:</b> ${mentionUser(toUser(ctx.from!))}`
+      + (isNotified ? '\n📩 A pessoa foi avisada no privado.' : '')
       + (failed.length ? `\n⚠️ ${failed.length} grupo(s) não responderam. Repita o comando para tentar de novo.` : ''));
   };
 

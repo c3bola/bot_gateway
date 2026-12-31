@@ -5,12 +5,11 @@ import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { respond } from '../../core/telegram/customCommands';
 import { esc, formatDate, formatDateTime, mention, mentionPerson, messageLink } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { IncomingMessage, isPrivateChat, keyboard, replyHtml, toUser } from '../../core/telegram/message';
+import { IncomingMessage, keyboard, replyHtml, toUser } from '../../core/telegram/message';
 import { announceResult, refreshSoon, winnersOf } from './giveaway.messages';
 import { parseCaption, parseDateTime } from './parse';
 
 const MILESTONE = 10;
-const RULES = { channel: '@CentralFortnite', messageId: 49, link: 'https://t.me/CentralFortnite/49' };
 
 const JOIN_ANSWERS = {
   joined: (name: string) => `${name} está participando da ação promocional!`,
@@ -24,7 +23,7 @@ const cut = (text: string, size: number): string => text.length > size ? `${text
 
 function openText({ title, value, date, groupName, participants, hasJoined, canJoin, luck }: OpenGiveaway): string {
   const situation = hasJoined ? '✅ Você está participando' : canJoin ? '👉 Você ainda não participa' : '⭐ Só para assinantes do Clubinho: veja em /plano';
-  return [`<b>${esc(cut(title, 100))}</b>${value ? ` · ${esc(cut(value, 40))}` : ''}`, `${date ? `📅 ${formatDateTime(date)} · ` : ''}👥 ${participants} ${participants === 1 ? 'participante' : 'participantes'} · 💬 ${esc(cut(groupName, 40))}`,
+  return [`<b>${esc(cut(title, 100))}</b>${value ? ` · ${esc(cut(value, 40))}` : ''}`, `${date ? `📅 ${formatDateTime(date)} · ` : ''}${luck && canJoin ? '' : `👥 ${participants} ${participants === 1 ? 'participante' : 'participantes'} · `}💬 ${esc(cut(groupName, 40))}`,
     situation, ...(luck && canJoin ? [esc(luck)] : [])].join('\n');
 }
 
@@ -39,17 +38,15 @@ export function giveawayCommands(runtime: BotRuntime): Record<string, CommandHan
         .map(({ title, hasJoined, groupTelegramId, telegramMessageId }) => [{ text: `${hasJoined ? '🔎 Ver' : '🎟️ Participar'}: ${cut(title, 40)}`, url: messageLink(groupTelegramId, telegramMessageId) }])));
     },
 
-    regulamento: async (ctx, { access }) => {
-      const link = () => replyHtml(ctx, `📋 <b>Regulamento</b>\n\nLeia o regulamento completo: ${RULES.link}`);
-      // Uma cópia não tem versão efêmera: no grupo ela apareceria para todos.
-      if (!isPrivateChat(ctx) && access.isEphemeral) return link();
-      await ctx.telegram.copyMessage(ctx.chat!.id, RULES.channel, RULES.messageId)
-        .catch(link);
+    /** Escrito no painel, com histórico. Como as outras respostas, no grupo só quem pediu vê, se o comando for efêmero. */
+    regulamento: async (ctx) => {
+      const rules = await runtime.rules();
+      await replyHtml(ctx, rules?.text || '📋 O regulamento ainda não foi publicado.', rules?.buttons.length ? { inline_keyboard: rules.buttons } : undefined);
     },
   };
 }
 
-/** O Telegram mostra até 200 caracteres: se a chance não couber, ela sai inteira, e nunca pela metade. */
+/** O Telegram mostra até 200 caracteres: se o lugar da pessoa não couber, ele sai inteiro, e nunca pela metade. */
 function joinAnswer(result: keyof typeof JOIN_ANSWERS, name: string, luck: string | null | undefined): string {
   const text = JOIN_ANSWERS[result](cut(name, 60));
   const full = luck && (result === 'joined' || result === 'already_joined') ? `${text}\n\n${luck}` : text;

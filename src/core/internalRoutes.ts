@@ -18,7 +18,7 @@ import { BotRegistry } from './BotRegistry';
 import { requireGatewaySecret } from './internalAuth';
 import { BotRuntimeStatus, RunningBot } from './running';
 import { leaveEverywhere } from './telegram/blockedChats';
-import { notifyFromPanel } from './telegram/clubNotice';
+import { notifyFromPanel, notifyUnbanned } from './telegram/clubNotice';
 import { syncAllClub, syncClubGroup, syncClubMember } from './telegram/clubTitle';
 import { messagePerson, PersonMessage } from './telegram/message';
 import { editLog, LogEdit, sendLog, testLog } from './telegram/logs';
@@ -216,6 +216,10 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
     routes.post<{ Body: { chatId: number } }>('/internal/club/sync-group', async ({ body }) => {
       runInBackground(`passar os cargos do Clubinho em ${body.chatId}`, () => syncClubGroup(body.chatId));
       return { ok: true };
+    });
+    routes.post<{ Body: { telegramUserId: number; groupName: string | null } }>('/internal/members/unbanned', async ({ body }) => {
+      runInBackground(`conferir o cargo de ${body.telegramUserId}`, () => syncClubMember(body.telegramUserId));
+      return { isNotified: await notifyUnbanned(body.telegramUserId, body.groupName) };
     });
     routes.post<{ Body: { telegramUserId: number } }>('/internal/club/sync-member', async ({ body }) => {
       runInBackground(`conferir o cargo de ${body.telegramUserId}`, () => syncClubMember(body.telegramUserId));

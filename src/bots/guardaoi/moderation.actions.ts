@@ -3,7 +3,8 @@ import type { InlineKeyboardMarkup } from 'telegraf/types';
 import { BotRuntime } from '../../core/api/runtime';
 import { ActionOutcome, ActionRecord, ActionType, CommandResponse, Community, NewAction, TelegramUser } from '../../core/api/types';
 import { redisClient } from '../../core/redis';
-import { demoteIn, restoreClubMember } from '../../core/telegram/clubTitle';
+import { notifyUnbanned } from '../../core/telegram/clubNotice';
+import { demoteIn, fetchMember, restoreClubMember } from '../../core/telegram/clubTitle';
 import { sendResponse } from '../../core/telegram/customCommands';
 import { esc, formatDateTime, fullName, mention, messageLink } from '../../core/telegram/html';
 import { SentLog, sendLog } from '../../core/telegram/logs';
@@ -18,6 +19,9 @@ export interface ModerationOrder {
   /** Grupo do pedido: a punição de um assinante alcança outros. */
   originChatId?: number;
   clubSuspended?: boolean;
+  /** Quem retirou a punição. */
+  by?: string | null;
+  /** Ao desfazer um banimento sem registro, só o tipo e o grupo. */
   action: ActionRecord;
   warnCount?: number;
   warnLimit?: number;
@@ -188,23 +192,31 @@ const notifySuspended = (telegram: Telegram, userId: number, { type, source, rea
     : `${type === 'ban' ? '🚫 <b>Você foi banido dos grupos da comunidade</b>' : '🔇 <b>Você foi silenciado nos grupos da comunidade</b>'}\n\n📋 <b>Motivo:</b> ${esc(reason ?? 'não informado')}\n`
       + `📅 <b>Duração:</b> ${expiresAt ? `até ${formatDateTime(expiresAt)}` : 'indefinida'}\n⭐ Os seus benefícios do Clubinho ficam suspensos enquanto isso.\n\n🎫 Para pedir revisão, use /atendimento aqui.`);
 
+/** Banida em algum dos grupos, também por alguém que usou o próprio Telegram. */
+async function isBannedIn(telegram: Telegram, userId: number, chatIds: number[]): Promise<boolean> {
+  for (const chatId of chatIds) if ((await fetchMember(telegram, chatId, userId).catch(() => null))?.status === 'kicked') return true;
+  return false;
+}
+
 /** Solta a pessoa no Telegram e só então encerra a punição no banco. Sem grupo, vale para todos. */
 export async function releasePerson(
   telegram: Telegram, runtime: BotRuntime, type: 'ban' | 'mute', userId: number, moderatorId: number, chatId?: number,
-): Promise<{ released: boolean; failed: number[] }> {
+): Promise<{ released: boolean; failed: number[]; isNotified: boolean }> {
   const { actions, globalChatIds } = await runtime.moderationStatus(userId);
   const isGlobal = !chatId || actions.some((action) => action.type === type && !action.groupId);
   const chatIds = [...new Set([...(chatId ? [chatId] : (await runtime.groups()).map((group) => group.chatId)), ...(isGlobal ? globalChatIds[type] : [])])];
+  const wasBanned = type === 'ban' && (actions.some((action) => action.type === 'ban') || await isBannedIn(telegram, userId, chatIds));
   const failed = await lift(telegram, type, userId, chatIds);
   if (chatId ? failed.includes(chatId) : failed.length === chatIds.length) {
     // O grupo do pedido recusou: a punição continua valendo onde já tinha sido retirada.
     const current = actions.find((action) => action.type === type && !action.groupId);
     if (current) await enforce(telegram, current, userId, chatIds.filter((id) => !failed.includes(id)));
-    return { released: false, failed };
+    return { released: false, failed, isNotified: false };
   }
   await runtime.revoke(type, userId, moderatorId, chatId);
   await restoreClubMember(userId);
-  return { released: true, failed };
+  const groupName = isGlobal ? null : (await runtime.community(chatId!))?.name ?? null;
+  return { released: true, failed, isNotified: wasBanned && await notifyUnbanned(userId, groupName).catch(() => false) };
 }
 
 export const DIRECT_BAN = '🚫 Só um Super Admin pode banir diretamente.\n\nUse /mute ou /warn, ou peça a um membro do Clubinho que responda à mensagem com /ban para abrir uma votação.';
@@ -225,7 +237,7 @@ export const fillTemplate = (template: string, values: Record<string, string | n
  * Punição pedida no painel. A API já gravou e espera o resultado: se nenhum grupo aceitar, o erro faz a gravação ser desfeita.
  * Por isso nada aqui chama a API sobre esta punição.
  */
-export async function applyModeration(telegram: Telegram, runtime: BotRuntime, order: ModerationOrder): Promise<{ failedChatIds: number[]; log: SentLog | null; html?: string }> {
+export async function applyModeration(telegram: Telegram, runtime: BotRuntime, order: ModerationOrder): Promise<{ failedChatIds: number[]; log: SentLog | null; html?: string; wasBanned?: boolean }> {
   if (order.operation === 'edit_reason') {
     if (order.logChatId && order.logMessageId && order.user?.telegramId) {
       const text = actionLogText(order.action, {
@@ -245,6 +257,7 @@ export async function applyModeration(telegram: Telegram, runtime: BotRuntime, o
   const userId = order.telegramUserId!;
   const chatIds = order.chatIds ?? [];
   const target = order.escalation ?? action;
+  const wasBanned = order.operation === 'revoke' && action.type === 'ban' && await isBannedIn(telegram, userId, chatIds);
   const failedChatIds = order.operation === 'apply' ? await enforce(telegram, target, userId, chatIds) : await lift(telegram, action.type, userId, chatIds);
   if (chatIds.length && failedChatIds.length === chatIds.length) {
     throw Object.assign(new Error('O Telegram recusou a operação. Confira se o bot é administrador do grupo e se a pessoa não é.'), { statusCode: 502 });
@@ -257,11 +270,13 @@ export async function applyModeration(telegram: Telegram, runtime: BotRuntime, o
     note: [order.clubSuspended && SUSPENDED_NOTE, failedChatIds.length && `<b>• Atenção:</b> ${failedChatIds.length} grupo(s) recusaram a operação`].filter(Boolean).join('\n') || undefined };
 
   if (order.operation === 'revoke') {
+    // Sem registro e sem banimento no Telegram, nada mudou.
+    if (!action.id && !wasBanned) return { failedChatIds, log: null, wasBanned };
     const log = await sendLog(telegram, runtime, 'liberacao',
       `#LIBERACAO 🔓 <b>Punição removida pelo painel</b>\n\n<b>👤 Usuário:</b> ${mention(userId, name)}\n<b>🆔 ID:</b> <code>${userId}</code>\n`
-      + `<b>📋 Grupo:</b> ${esc(action.groupName ?? 'Todos')}\n<b>Punição:</b> ${action.type}`,
+      + `<b>📋 Grupo:</b> ${esc(action.groupName ?? 'Todos')}\n<b>Punição:</b> ${action.type}${order.by ? `\n<b>👮 Por:</b> ${esc(order.by)}` : ''}${failedChatIds.length ? `\n<b>• Atenção:</b> ${failedChatIds.length} grupo(s) recusaram a operação` : ''}`,
       undefined, { outcome: 'reverted', chatId: chatIds.length === 1 ? chatIds[0] : null, targetId: userId, reference: action.id });
-    return { failedChatIds, log };
+    return { failedChatIds, log, wasBanned };
   }
   if (target.type === 'ban') {
     const failedSet = new Set(failedChatIds);

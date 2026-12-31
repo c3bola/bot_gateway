@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-31",
+  "title": "Regulamento no painel e banimento por engano",
+  "summary": "O regulamento passa a ser escrito no painel, com histórico. Um banimento feito por engano se desfaz com um botão, e o grupo do Clubinho fica só com assinantes e SuperAdmins.",
+  "version": "1.16.0",
+  "news": [
+    {
+      "title": "Quem é desbanido fica sabendo",
+      "now": "A pessoa recebe um aviso no privado. Se ela assina, o aviso diz que os benefícios voltaram e traz o convite do grupo do Clubinho. Vale pelo painel, pelo botão “Desbanir” do log e pelo /unban. Quem nunca iniciou o bot não pode ser avisado."
+    }
+  ],
+  "rules": [
+    {
+      "title": "Grupo do Clubinho só para assinantes e SuperAdmins",
+      "before": "Quem tinha um papel nos bots e os administradores do grupo podiam entrar e ficar sem assinar.",
+      "now": "Ao entrar, só fica quem tem a assinatura ativa ou é SuperAdmin. O Telegram não deixa o bot retirar um administrador do grupo: nesse caso o log pede que a equipe faça isso à mão."
+    },
+    {
+      "title": "O /regulamento responde com o texto do painel",
+      "before": "O bot copiava uma mensagem de um canal do Telegram ou mandava o link dela.",
+      "now": "O bot envia o texto publicado no painel, já com os preços e a chave Pix de hoje.",
+      "link": {
+        "label": "Abrir o regulamento",
+        "route": "/vip/sorteios",
+        "query": {
+          "aba": "regulamento"
+        }
+      }
+    }
+  ],
+  "todo": [
+    "O bot só confere quem entra. Quem já está no grupo do Clubinho sem assinar, da equipe inclusive, precisa ser retirado à mão.",
+    "A mensagem antiga do regulamento no canal não é mais usada. Apague-a ou deixe um aviso nela, para não haver dois textos diferentes."
+  ]
+}

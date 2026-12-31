@@ -1,3 +1,4 @@
+import type { InlineKeyboardButton } from 'telegraf/types';
 import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
@@ -414,6 +415,11 @@ export class BotRuntime {
   /** Resposta de um comando com o texto do grupo, do painel ou nativo. Os valores já vão escapados. */
   response(command: string, input: { variant?: string; chatId?: number; values: Record<string, string | number>; suffix?: string }): Promise<CommandResponse> {
     return this.call('POST', `/commands/${encodeURIComponent(command)}/response`, input);
+  }
+
+  /** O regulamento publicado no painel. Nulo enquanto não há nenhum. */
+  rules(): Promise<{ text: string; buttons: InlineKeyboardButton[][] } | null> {
+    return orNull(this.call<{ text: string; buttons: InlineKeyboardButton[][] }>('GET', '/rules'));
   }
 
   cashConfig(): Promise<CashConfig> {
