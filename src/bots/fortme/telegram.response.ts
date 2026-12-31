@@ -2,11 +2,13 @@ import { Context, Telegram, TelegramError } from 'telegraf';
 import { esc } from '../../core/telegram/html';
 import { IncomingMessage, isNotModified, isPermanent, messageOf, repliedMessage, sleep, threadOf } from '../../core/telegram/message';
 import { DirectMessage, FortmeResponse } from './api.types';
+import { withoutInline } from './games';
 import { edit, MessageRef, Outgoing, remove, resolveFile, send, SentMessage, Target } from './telegram.sender';
 
 async function toOutgoing(response: FortmeResponse | DirectMessage): Promise<Outgoing> {
   const type = !response.type || response.type === 'temporary_message' || response.type === 'none' ? 'text' : response.type;
   const caption = 'caption' in response ? response.caption : undefined;
+  if (type === 'game') return { type, game: 'gameShortName' in response ? response.gameShortName : undefined, markup: response.replyMarkup };
   if (type === 'widget') return { type, html: response.text, height: 'height' in response ? response.height : undefined, text: caption, parseMode: response.parseMode, markup: response.replyMarkup };
   return {
     type, text: type === 'text' ? response.text : caption ?? response.text, file: type === 'text' ? undefined : await resolveFile(response),
@@ -24,14 +26,26 @@ function targetOf(ctx: Context, response: FortmeResponse): Target {
   const message = messageOf(ctx) ?? (ctx.callbackQuery?.message as IncomingMessage | undefined);
   return {
     chatId: ctx.chat!.id, threadId: threadOf(message), replyTo: response.replyToMessageId ?? commandMessageId(ctx),
-    receiverUserId: response.ephemeral && ctx.chat!.type !== 'private' ? ctx.from!.id : undefined, callbackQueryId: ctx.callbackQuery?.id,
+    receiverUserId: response.ephemeral && response.type !== 'game' && ctx.chat!.type !== 'private' ? ctx.from!.id : undefined, callbackQueryId: ctx.callbackQuery?.id,
   };
 }
 
 /** Envia a resposta de um comando. `none` significa que o bot não deve dizer nada. */
 export async function sendResponse(ctx: Context, response: FortmeResponse): Promise<SentMessage | null> {
   sendDirectMessages(ctx.telegram, response.directMessages);
-  return response.type === 'none' ? null : send(ctx.telegram, targetOf(ctx, response), await toOutgoing(response));
+  if (response.type === 'none') return null;
+  const content = await toOutgoing(response);
+  if (content.type === 'game') return sendGame(ctx, targetOf(ctx, response), content);
+  return send(ctx.telegram, targetOf(ctx, response), content);
+}
+
+/** Sem o jogo criado no BotFather com este nome, o Telegram recusa: a pessoa recebe uma explicação, e o motivo fica no console. */
+async function sendGame(ctx: Context, target: Target, content: Outgoing): Promise<SentMessage> {
+  return send(ctx.telegram, target, { ...content, markup: withoutInline(ctx, content.markup) }).catch((error) => {
+    if (!(error instanceof TelegramError) || error.code !== 400) throw error;
+    console.warn(`[Jogos] O Telegram recusou o jogo "${content.game}": ${error.description}. Confira o nome curto em Comunidade > Jogos > Telegram.`);
+    return send(ctx.telegram, target, { type: 'text', text: '⚠️ O jogo não abriu aqui. A equipe precisa conferir o cadastro dele no Telegram.' });
+  });
 }
 
 /** Aplica a resposta de um botão sobre a mensagem em que ele está. */
@@ -52,6 +66,11 @@ export async function applyToMessage(ctx: Context, response: FortmeResponse): Pr
 
   const content = await toOutgoing(response);
   const target = targetOf(ctx, response);
+  if (content.type === 'game') {
+    await sendGame(ctx, target, content);
+    await remove(ctx.telegram, ref);
+    return;
+  }
   if (content.type === 'widget') {
     // O menu continua aberto. O botão já foi respondido, então a recusa do Telegram precisa virar mensagem.
     await send(ctx.telegram, target, content).catch(async (error) => {

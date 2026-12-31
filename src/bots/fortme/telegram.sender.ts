@@ -8,7 +8,9 @@ import { MediaKind, ParseMode, ReplyMarkup } from './api.types';
 export type Upload = string | { source: Buffer; filename: string };
 
 export interface Outgoing {
-  type: 'text' | MediaKind | 'widget';
+  type: 'text' | MediaKind | 'widget' | 'game';
+  /** Nome curto de um `game`, que não leva texto nem arquivo. */
+  game?: string;
   text?: string;
   /** Código e altura de um `widget`; o `text` é a legenda. */
   html?: string;
@@ -30,7 +32,7 @@ export interface Target {
 export interface SentMessage { message_id: number; ephemeral_message_id?: number; photo?: { file_id: string }[] }
 
 const METHODS: Record<Outgoing['type'], string> = {
-  text: 'sendMessage', photo: 'sendPhoto', video: 'sendVideo', animation: 'sendAnimation', document: 'sendDocument', widget: 'sendWidget',
+  text: 'sendMessage', photo: 'sendPhoto', video: 'sendVideo', animation: 'sendAnimation', document: 'sendDocument', widget: 'sendWidget', game: 'sendGame',
 };
 const TEXT_LIMIT = 4096;
 const CAPTION_LIMIT = 1024;
@@ -53,7 +55,8 @@ function fit(text: string, limit: number): string {
   return visible.replace(/&(?:lt|gt|amp|quot|#\d+);/g, '.').length <= limit ? text : visible.slice(0, limit).replace(/&[^;\s]*$/, '');
 }
 
-export function contentFields({ type, text, html, height, file, parseMode, markup }: Outgoing): Record<string, unknown> {
+export function contentFields({ type, game, text, html, height, file, parseMode, markup }: Outgoing): Record<string, unknown> {
+  if (type === 'game') return { game_short_name: game, reply_markup: markup };
   const body = type === 'text'
     ? { text: fit(text || ' ', TEXT_LIMIT), link_preview_options: { is_disabled: true } }
     : { ...(type === 'widget' ? { html, height } : { [type]: file }), caption: text && fit(text, CAPTION_LIMIT) };

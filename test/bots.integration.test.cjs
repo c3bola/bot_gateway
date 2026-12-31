@@ -1140,6 +1140,23 @@ describe('bots com a API', { skip }, () => {
     });
   });
 
+  it('o /games envia o jogo, e o botão Jogar abre a partida daquele grupo', async () => {
+    await pool.query(`UPDATE gamification.tb_game SET is_enabled = TRUE, telegram = '{"fortme":"infinito"}' WHERE code = 'infinito'`);
+    await bots.fortme.runtime.registerCommunity({ id: group.id, type: group.type, title: group.title });
+    await pool.query(`UPDATE bot_engine.tb_command SET is_ephemeral = FALSE WHERE command_trigger = '/games'`);
+    const [sent] = await say(bots.fortme, group, ana, '/games');
+    assert.deepEqual([sent.method, sent.payload.game_short_name], ['sendGame', 'infinito'], JSON.stringify(sent));
+    const press = (name) => {
+      const { callback_query: { data: _data, ...query }, ...update } = harness.click(group, ana, 'x');
+      return deliver(bots.fortme, { ...update, callback_query: { ...query, chat_instance: '77', game_short_name: name } });
+    };
+    const [opened] = await press('infinito');
+    assert.equal(opened.method, 'answerCallbackQuery');
+    assert.match(opened.payload.url, /\/telegram\/jogo\/infinito#acesso=/);
+    const [refused] = await press('outro');
+    assert.ok(!refused.payload.url && refused.payload.text);
+  });
+
   describe('métricas e auditoria', () => {
     it('conta as conversas, as entradas e as saídas do grupo, sem os comandos', async () => {
       const chat = { id: group.id - 50, type: 'supergroup', title: `Conversa ${run}` };

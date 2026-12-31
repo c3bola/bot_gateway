@@ -662,3 +662,67 @@ describe('botão fora do prazo', () => {
     assert.deepEqual(await press('Bad Request: outro'), { failures: ['Bad Request: outro'], hasContinued: false });
   });
 });
+
+describe('jogos no Telegram', () => {
+  // Carregado só na hora: a configuração do gateway é lida na primeira vez, e outros testes a preparam antes.
+  const load = () => require('../dist/bots/fortme/games.js');
+  const { TelegramError } = require('telegraf');
+
+  /** Entrega um update com a API de mentira e devolve o que saiu para o Telegram e para a API. */
+  async function deliver(update, answer) {
+    const { Telegraf } = require('telegraf');
+    const bot = new Telegraf('1:a');
+    bot.botInfo = { id: 1, is_bot: true, first_name: 'Bot', username: 'bot' };
+    const [sent, asked] = [[], []];
+    bot.use((ctx, next) => { ctx.telegram.callApi = async (method, payload) => { sent.push({ method, payload }); return true; }; return next(); });
+    load().registerGames(bot, { botId: 'fortme' });
+    let isOther = false;
+    bot.on('callback_query', () => { isOther = true; });
+    const original = global.fetch;
+    global.fetch = async (url, options) => { asked.push({ url, body: options.body && JSON.parse(options.body) }); return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }); };
+    try { await bot.handleUpdate({ update_id: 1, ...update }); } finally { global.fetch = original; }
+    return { sent, asked, isOther };
+  }
+  const from = { id: 2, is_bot: false, first_name: 'Ana' };
+  const chat = { id: -100, type: 'supergroup', title: 'Grupo' };
+  const query = (fields) => ({ callback_query: { id: '9', from, chat_instance: '77', ...fields } });
+
+  it('abre a partida no endereço da API, sabendo de qual mensagem ela veio', async () => {
+    const { sent, asked } = await deliver(query({ game_short_name: 'infinito', message: { message_id: 5, date: 1, chat } }), { url: 'https://jogo/#acesso=x', message: null });
+    assert.deepEqual([asked[0].body.chatId, asked[0].body.messageId, asked[0].body.chatInstance, asked[0].body.chat.id], [-100, 5, '77', -100]);
+    assert.deepEqual([sent[0].method, sent[0].payload.url], ['answerCallbackQuery', 'https://jogo/#acesso=x']);
+  });
+
+  it('mensagem do modo inline não diz o grupo, e a recusa vira alerta', async () => {
+    const { sent, asked } = await deliver(query({ game_short_name: 'infinito', inline_message_id: 'abc' }), { url: null, message: 'Em teste.' });
+    assert.deepEqual([asked[0].body.inlineMessageId, asked[0].body.chatId], ['abc', undefined]);
+    assert.deepEqual([sent[0].payload.text, sent[0].payload.show_alert, sent[0].payload.url], ['Em teste.', true, undefined]);
+  });
+
+  it('os outros botões seguem para o bot', async () => {
+    const { asked, isOther } = await deliver(query({ data: 'gm_r_infinito', message: { message_id: 5, date: 1, chat } }), {});
+    assert.deepEqual([asked.length, isOther], [0, true]);
+  });
+
+  it('no modo inline oferece os jogos, e o primeiro botão abre a partida', async () => {
+    const { sent } = await deliver({ inline_query: { id: '3', from, query: 'corrída', offset: '' } }, [{ code: 'infinito', title: 'Corrida Infinita', shortName: 'infinito' }, { code: 'b', title: 'Outro', shortName: 'outro' }]);
+    assert.deepEqual(sent[0].payload.results.map(({ type, id }) => [type, id]), [['game', 'infinito']]);
+    assert.deepEqual(sent[0].payload.results[0].reply_markup.inline_keyboard[0][0].callback_game, {});
+  });
+
+  it('separa o placar que não mudou da recusa e do que vale repetir', async () => {
+    const answer = (code, description) => load().setGameScore({ callApi: async () => { throw new TelegramError({ error_code: code, description }); } }, { userId: 2, score: 10, chatId: -100, messageId: 5 });
+    assert.deepEqual(await answer(400, 'Bad Request: BOT_SCORE_NOT_MODIFIED'), { status: 'unchanged' });
+    assert.equal((await answer(400, 'Bad Request: message not found')).status, 'refused');
+    await assert.rejects(answer(502, 'Bad Gateway'));
+    const calls = [];
+    await load().setGameScore({ callApi: async (method, payload) => { calls.push(payload); } }, { userId: 2, score: 10, force: true, inlineMessageId: 'abc' });
+    assert.deepEqual(calls[0], { user_id: 2, score: 10, force: true, inline_message_id: 'abc' });
+  });
+
+  it('tira o botão de compartilhar de um bot sem modo inline', () => {
+    const markup = { inline_keyboard: [[{ callback_game: {} }], [{ callback_data: 'a' }, { switch_inline_query: 'x' }]] };
+    assert.deepEqual(load().withoutInline({ botInfo: {} }, markup).inline_keyboard, [[{ callback_game: {} }], [{ callback_data: 'a' }]]);
+    assert.equal(load().withoutInline({ botInfo: { supports_inline_queries: true } }, markup), markup);
+  });
+});

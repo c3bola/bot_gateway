@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-31",
+  "title": "Jogos dentro do Telegram",
+  "summary": "A Corrida Infinita agora roda dentro do Telegram: o /games envia o jogo, a pessoa joga ali mesmo e cada grupo tem o próprio ranking. O site do Elementário continua como segunda opção.",
+  "version": "1.14.0",
+  "news": [
+    {
+      "title": "O jogo na conversa",
+      "now": "O /games envia a mensagem do jogo com o botão Jogar, que abre a partida sem sair do Telegram. O Telegram avisa no grupo quando alguém supera o próprio placar."
+    },
+    {
+      "title": "Placar do grupo e Desafiar amigos",
+      "now": "A mensagem do jogo tem um botão que mostra os cinco primeiros do grupo e outro que leva o jogo para outra conversa."
+    }
+  ],
+  "rules": [
+    {
+      "title": "Comando /games",
+      "before": "Mostrava a capa e um botão para o site.",
+      "now": "Envia o próprio jogo. O botão para o site só aparece no bot em que o jogo ainda não foi criado no BotFather."
+    }
+  ],
+  "todo": [
+    "No BotFather, envie /setinline e escolha o bot. Sem isso, o botão “Desafiar amigos” não funciona."
+  ]
+}

@@ -26,12 +26,12 @@ export interface FortmeRequestContext {
 }
 
 export type ParseMode = 'HTML' | 'Markdown';
-export interface ReplyMarkup { inline_keyboard: { text: string; callback_data?: string; url?: string; style?: 'primary' | 'success' | 'danger' }[][] }
+export interface ReplyMarkup { inline_keyboard: { text: string; callback_data?: string; url?: string; callback_game?: object; switch_inline_query?: string; style?: 'primary' | 'success' | 'danger' }[][] }
 export type MediaKind = 'photo' | 'video' | 'animation' | 'document';
 
 export interface FortmeResponse {
-  /** `widget`: sempre uma mensagem nova, no privado. O código vai em `text` e o que se lê embaixo, em `caption`. */
-  type: 'text' | MediaKind | 'widget' | 'temporary_message' | 'none';
+  /** `game`: um jogo do BotFather, sempre numa mensagem nova e pública. `widget`: sempre uma mensagem nova, no privado. O código vai em `text` e o que se lê embaixo, em `caption`. */
+  type: 'text' | MediaKind | 'widget' | 'game' | 'temporary_message' | 'none';
   /** Botões: editar a mensagem (padrão), trocá-la por uma nova pública ou apagá-la. */
   action?: 'edit' | 'replace' | 'delete';
   text?: string;
@@ -39,6 +39,7 @@ export interface FortmeResponse {
   fileId?: string;
   fileUrl?: string;
   fileName?: string;
+  gameShortName?: string;
   /** Altura do widget. */
   height?: number;
   replyToMessageId?: number;

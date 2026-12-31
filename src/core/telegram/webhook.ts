@@ -6,7 +6,7 @@ export async function registerWebhook(botId: string, token: string): Promise<str
   if (!config.PUBLIC_WEBHOOK_URL) throw new Error('Defina PUBLIC_WEBHOOK_URL com o endereço público do gateway (https).');
   const url = `${config.PUBLIC_WEBHOOK_URL}/webhook/${botId}`;
   await new Telegram(token, { apiRoot: config.TELEGRAM_API_ROOT }).setWebhook(url, {
-    allowed_updates: ['message', 'callback_query', 'chat_member', 'my_chat_member'],
+    allowed_updates: ['message', 'callback_query', 'inline_query', 'chat_member', 'my_chat_member'],
     secret_token: config.TELEGRAM_WEBHOOK_SECRET || undefined,
   }).catch((error: unknown) => {
     // Erros de rede trazem o endereço chamado, com o token.

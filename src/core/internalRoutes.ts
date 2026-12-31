@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'util';
 import { FastifyInstance, FastifyReply } from 'fastify';
 import { checkChats } from '../bots/fortcards/membership';
+import { GameScore, setGameScore } from '../bots/fortme/games';
 import { resolveFile } from '../bots/fortme/telegram.sender';
 import { deliverShopPost, ShopPost } from '../bots/lojafortnite/lojafortnite.delivery';
 import { deliverLojarlShopPost, LojarlPostPayload } from '../bots/lojarl/lojarl.entry';
@@ -96,6 +97,12 @@ export async function registerInternalRoutes(fastify: FastifyInstance, bots: Bot
       if (!bot) return unavailable(reply, request.params.botId);
       const { userId, text, link, buttons, photo } = request.body;
       return messagePerson(bot.telegraf.telegram, userId, text, { link, buttons, photo: photo && await photoOf(photo).catch((error) => { request.log.warn(error, 'O aviso vai sem a imagem'); return undefined; }) });
+    });
+
+    // Placar de uma partida que a API já conferiu.
+    routes.post<{ Params: { botId: string }; Body: GameScore }>('/internal/bots/:botId/game-score', async (request, reply) => {
+      const bot = bots.get(request.params.botId);
+      return bot ? setGameScore(bot.telegraf.telegram, request.body) : unavailable(reply, request.params.botId);
     });
 
     // As imagens vêm no corpo, que passa do limite padrão de 1 MB.
