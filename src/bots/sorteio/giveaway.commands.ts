@@ -1,10 +1,11 @@
 import { Context, Telegraf } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
-import { Giveaway, TelegramUser } from '../../core/api/types';
+import { Giveaway, OpenGiveaway, TelegramUser } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
-import { esc, mention, mentionPerson } from '../../core/telegram/html';
+import { respond } from '../../core/telegram/customCommands';
+import { esc, formatDate, formatDateTime, mention, mentionPerson, messageLink } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { IncomingMessage, isPrivateChat, replyHtml, toUser } from '../../core/telegram/message';
+import { IncomingMessage, isPrivateChat, keyboard, replyHtml, toUser } from '../../core/telegram/message';
 import { announceResult, refreshSoon, winnersOf } from './giveaway.messages';
 import { parseCaption, parseDateTime } from './parse';
 
@@ -15,11 +16,29 @@ const JOIN_ANSWERS = {
   joined: (name: string) => `${name} está participando da ação promocional!`,
   already_joined: () => 'Você já está participando da ação promocional.',
   closed: () => '❌ Esta ação promocional já foi encerrada.',
-  subscription_required: () => '⭐ Esta ação promocional é exclusiva para assinantes do Clubinho. Use /assinatura no meu privado para ver a sua situação.',
+  subscription_required: () => '⭐ Esta ação promocional é exclusiva para assinantes do Clubinho. Use /plano no meu privado para ver a sua situação.',
 };
 
-export function giveawayCommands(_runtime: BotRuntime): Record<string, CommandHandler> {
+const MAX_LISTED = 10;
+const cut = (text: string, size: number): string => text.length > size ? `${text.slice(0, size - 1)}…` : text;
+
+function openText({ title, value, date, groupName, participants, hasJoined, canJoin, luck }: OpenGiveaway): string {
+  const situation = hasJoined ? '✅ Você está participando' : canJoin ? '👉 Você ainda não participa' : '⭐ Só para assinantes do Clubinho: veja em /plano';
+  return [`<b>${esc(cut(title, 100))}</b>${value ? ` · ${esc(cut(value, 40))}` : ''}`, `${date ? `📅 ${formatDateTime(date)} · ` : ''}👥 ${participants} ${participants === 1 ? 'participante' : 'participantes'} · 💬 ${esc(cut(groupName, 40))}`,
+    situation, ...(luck && canJoin ? [esc(luck)] : [])].join('\n');
+}
+
+export function giveawayCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
+    acoes: async (ctx) => {
+      const { open, wins } = await runtime.personGiveaways(ctx.from!.id);
+      const won = wins.length ? `🏆 <b>Você já ganhou:</b> ${wins.slice(0, 5).map((item) => `${esc(cut(item.title, 60))} (${formatDate(item.drawnAt)})`).join(', ')}${wins.length > 5 ? ` e mais ${wins.length - 5}` : ''}` : '';
+      if (!open.length) return respond(ctx, runtime, 'acoes/none', { wins: won });
+      const shown = open.slice(0, MAX_LISTED);
+      await respond(ctx, runtime, 'acoes', { list: shown.map(openText).join('\n\n'), wins: won }, keyboard(shown
+        .map(({ title, hasJoined, groupTelegramId, telegramMessageId }) => [{ text: `${hasJoined ? '🔎 Ver' : '🎟️ Participar'}: ${cut(title, 40)}`, url: messageLink(groupTelegramId, telegramMessageId) }])));
+    },
+
     regulamento: async (ctx, { access }) => {
       const link = () => replyHtml(ctx, `📋 <b>Regulamento</b>\n\nLeia o regulamento completo: ${RULES.link}`);
       // Uma cópia não tem versão efêmera: no grupo ela apareceria para todos.
@@ -30,10 +49,17 @@ export function giveawayCommands(_runtime: BotRuntime): Record<string, CommandHa
   };
 }
 
+/** O Telegram mostra até 200 caracteres: se a chance não couber, ela sai inteira, e nunca pela metade. */
+function joinAnswer(result: keyof typeof JOIN_ANSWERS, name: string, luck: string | null | undefined): string {
+  const text = JOIN_ANSWERS[result](cut(name, 60));
+  const full = luck && (result === 'joined' || result === 'already_joined') ? `${text}\n\n${luck}` : text;
+  return (full.length <= 200 ? full : text).slice(0, 200);
+}
+
 export function registerGiveawayButtons(bot: Telegraf, runtime: BotRuntime): void {
   registerAction(bot, runtime, /^participar_(.+)$/, 'community', async (ctx, [, id]) => {
-    const { result, total } = await runtime.joinGiveaway(id, toUser(ctx.from!));
-    await ctx.answerCbQuery(JOIN_ANSWERS[result](ctx.from!.first_name).slice(0, 200), { show_alert: true });
+    const { result, total, luck } = await runtime.joinGiveaway(id, toUser(ctx.from!));
+    await ctx.answerCbQuery(joinAnswer(result, ctx.from!.first_name, luck), { show_alert: true });
     if (result === 'joined' || result === 'closed') refreshSoon(ctx.telegram, runtime, id);
     if (result === 'joined' && total % MILESTONE === 0) {
       await sendLog(ctx.telegram, runtime, 'raffle', `📊 <b>Sorteio com ${total} participantes</b>\n\n🎯 <b>ID:</b> <code>${esc(id)}</code>\n💬 <b>Grupo:</b> ${esc(ctx.chat && 'title' in ctx.chat ? ctx.chat.title : '-')}`);

@@ -113,17 +113,79 @@ describe('bots com a API', { skip }, () => {
 
     it('libera os recursos do Clubinho só para assinantes', async () => {
       await bots.sorteio.runtime.registerPayment({ user: { id: ana.id, firstName: ana.first_name }, requestedBy: owner.id, months: 3, amount: 9, receiptFileId: `c${run}`, receiptUniqueId: `c${run}` });
-      assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/assinatura')), /Dias restantes:<\/b> 90/);
-      assert.match(texts(await say(bots.sorteio, chatOf(bia), bia, '/assinatura')), /não possui assinatura/);
-      // A parte da comunidade e o total só existem na resposta para a equipe.
-      const memberCash = texts(await say(bots.sorteio, chatOf(ana), ana, '/caixa'));
-      assert.match(memberCash, /Caixa de Ações Promocionais/);
-      assert.doesNotMatch(memberCash, /Comunidade|Total/);
-      assert.match(texts(await say(bots.sorteio, chatOf(owner), owner, '/caixa')), /Caixa da Comunidade[\s\S]*Total arrecadado/);
-      assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/caixa mes')), /Apenas administradores/);
-      assert.match(texts(await say(bots.sorteio, chatOf(bia), bia, '/caixa')), /Clubinho/);
+      assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/caixa')), /^$/, 'o caixa é só da equipe, no painel');
       assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/settag Pro Player')), /Tag definida/);
       assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, '/settag um título comprido demais')), /muito longa/);
+    });
+
+    it('o /plano mostra o que a pessoa tem e leva ao grupo do Clubinho, sem expor o convite', async () => {
+      const labels = (calls) => calls.flatMap(({ payload }) => payload.reply_markup?.inline_keyboard?.flat() ?? []);
+      const mine = await say(bots.sorteio, chatOf(ana), ana, '/plano');
+      assert.match(texts(mine), /Seu plano: [\s\S]*faltam 90 dias[\s\S]*Pro Player[\s\S]*O que você tem/);
+      assert.match(labels(mine)[0].url, /^https:\/\/t\.me\/c\//, 'quem já está no grupo recebe o endereço dele');
+      assert.ok(labels(mine).some((item) => item.callback_data === 'club_pix'));
+      for (const alias of ['/assinatura', '/meuplano']) assert.match(texts(await say(bots.sorteio, chatOf(ana), ana, alias)), /Seu plano/);
+
+      harness.telegram.members.set(`${vip.id}:${ana.id}`, { status: 'left', user: ana });
+      const outside = await say(bots.sorteio, chatOf(ana), ana, '/plano');
+      assert.equal(labels(outside)[0].url, 'https://t.me/+teste');
+      assert.equal(outside.filter((call) => call.method === 'createChatInviteLink').length, 1);
+      assert.ok(!(await say(bots.sorteio, chatOf(ana), ana, '/plano')).some((call) => call.method === 'createChatInviteLink'), 'o convite é reaproveitado');
+      const inGroup = await say(bots.sorteio, group, ana, '/plano');
+      assert.ok(inGroup.filter((call) => call.method === 'sendMessage').every((call) => receiverOf(call) === ana.id));
+      await pool.query(`UPDATE bot_engine.tb_command SET is_ephemeral = FALSE WHERE command_trigger = '/plano'`);
+      const seen = await say(bots.sorteio, group, ana, '/plano');
+      await pool.query(`UPDATE bot_engine.tb_command SET is_ephemeral = TRUE WHERE command_trigger = '/plano'`);
+      assert.match(labels(seen)[0].url, /\?start=plano$/, 'numa resposta pública o convite não aparece');
+      harness.telegram.members.clear();
+
+      const none = await say(bots.sorteio, chatOf(bia), bia, '/plano');
+      assert.match(texts(none), /ainda não assina/);
+      assert.deepEqual(labels(none).map((item) => item.callback_data), ['club_pix', 'mp_reg_start']);
+      assert.match(texts(await tap(bots.sorteio, chatOf(bia), bia, 'club_pix')), /PIX/i);
+      assert.match((await tap(bots.sorteio, group, bia, 'club_pix'))[0].payload.url, /\?start=pix$/);
+    });
+
+    it('só fica no grupo do Clubinho quem tem a assinatura ativa', async () => {
+      const outsider = person(98, 'Visita');
+      const enter = (bot, user) => deliver(bot, { update_id: Date.now() % 1e9, chat_member: {
+        chat: vip, from: user, date: 1, old_chat_member: { status: 'left', user }, new_chat_member: { status: 'member', user } } });
+      const kicks = (calls) => calls.filter((call) => /^(un)?banChatMember$/.test(call.method)).map((call) => [call.method, call.payload.user_id]);
+      const calls = await enter(bots.sorteio, outsider);
+      assert.deepEqual(kicks(calls), [['banChatMember', outsider.id], ['unbanChatMember', outsider.id]], 'sai, mas pode voltar quando assinar');
+      const notice = calls.find((call) => call.payload.chat_id === outsider.id);
+      assert.match(textOf(notice), /assinatura do Clubinho ativa/);
+      assert.equal(notice.payload.reply_markup.inline_keyboard[0][0].callback_data, 'club_pix');
+      const added = await deliver(bots.sorteio, harness.message(vip, ana, { new_chat_members: [outsider] }));
+      assert.equal(kicks(added).length, 2, 'também quando alguém adiciona');
+      await bots.guardaoi.runtime.registerCommunity({ id: vip.id, type: vip.type, title: vip.title });
+      const moderated = await enter(bots.guardaoi, outsider);
+      assert.equal(kicks(moderated).length, 2);
+      assert.ok(!moderated.some((call) => call.payload.chat_id === vip.id && call.method === 'sendMessage'), 'sem boas-vindas para quem sai');
+
+      for (const user of [ana, owner]) assert.deepEqual(kicks(await enter(bots.sorteio, user)), [], user.first_name);
+      harness.telegram.members.set(`${vip.id}:${outsider.id}`, { status: 'administrator', can_delete_messages: true, user: outsider });
+      assert.deepEqual(kicks(await enter(bots.sorteio, outsider)), [], 'quem modera o grupo fica');
+      harness.telegram.members.clear();
+      const { clubRights } = bots.sorteio.runtime;
+      bots.sorteio.runtime.clubRights = async () => { throw new Error('API fora do ar'); };
+      assert.deepEqual(kicks(await enter(bots.sorteio, outsider)), [], 'sem resposta da API ninguém é retirado');
+      bots.sorteio.runtime.clubRights = clubRights;
+      await pool.query(`UPDATE bot_engine.tb_comunidade_bot_setting SET is_enabled = FALSE WHERE fk_id_bot = 'guardaoi'`);
+      harness.store.clear();
+    });
+
+    it('o /acoes lista as abertas com a chance da pessoa e o caminho para participar', async () => {
+      const open = await bots.sorteio.runtime.createGiveaway({ chatId: group.id, requestedBy: owner.id, title: 'Passe & Skin' });
+      assert.ok(open.chanceText);
+      await bots.sorteio.runtime.updateGiveaway(open.id, { telegramMessageId: 77 });
+      const joined = await tap(bots.sorteio, group, bia, `participar_${open.id}`);
+      assert.match(joined[0].payload.text, /está participando/);
+      assert.ok(joined[0].payload.text.length <= 200);
+      const calls = await say(bots.sorteio, chatOf(bia), bia, '/acoes');
+      assert.match(texts(calls), /Passe &amp; Skin[\s\S]*Você está participando[\s\S]*já ganhou/);
+      assert.match(calls.find((call) => call.payload.reply_markup).payload.reply_markup.inline_keyboard.flat().find((item) => /Passe & Skin/.test(item.text)).url, /\/77$/);
+      await bots.sorteio.runtime.cancelGiveaway(open.id);
     });
 
     it('no /upgrade a pessoa escolhe plano e meses, confirma o valor e recebe o Pix', async () => {
@@ -141,7 +203,7 @@ describe('bots com a API', { skip }, () => {
       assert.match(texts(confirm), /14,00[\s\S]*continuam no plano de antes/);
       assert.equal((await bots.sorteio.runtime.clubUpgrades(leo.id)).order, null, 'nada é pedido antes da confirmação');
       assert.match(texts(await press(confirm, /Confirmar/)), /Falta só o PIX[\s\S]*2 meses[\s\S]*14,00/);
-      assert.match(texts(await say(bots.sorteio, chat, leo, '/assinatura')), /esperando o seu PIX/);
+      assert.match(texts(await say(bots.sorteio, chat, leo, '/plano')), /esperando o seu PIX/);
       const order = await say(bots.sorteio, chat, leo, '/upgrade');
       assert.match(texts(order), /Falta só o PIX/);
       assert.match(texts(await press(order, /Cancelar/)), /cancelado/);
@@ -210,7 +272,7 @@ describe('bots com a API', { skip }, () => {
     it('no grupo, o que a pessoa vai digitar continua no privado', async () => {
       const link = (calls) => calls.flatMap((call) => call.payload.reply_markup?.inline_keyboard?.flat() ?? []).find((button) => button.url)?.url;
       const gil = person(41, 'Gil');
-      for (const [command, step] of [['/cadastro', 'cadastro'], ['/comprovante', 'comprovante']]) {
+      for (const [command, step] of [['/paguei', 'paguei'], ['/cadastro', 'paguei'], ['/comprovante', 'paguei']]) {
         const calls = await say(bots.sorteio, group, gil, command);
         assert.ok(calls.length && calls.every((call) => receiverOf(call) === gil.id), command);
         assert.match(link(calls), new RegExp(`\\?start=${step}$`));
@@ -235,7 +297,7 @@ describe('bots com a API', { skip }, () => {
 
     it('sem poder esconder a resposta, o que é pessoal não aparece para o grupo', async () => {
       harness.telegram.failures.push({ method: 'sendMessage', code: 400, description: 'Bad Request: not enough rights' });
-      const calls = await say(bots.sorteio, group, ana, '/assinatura');
+      const calls = await say(bots.sorteio, group, ana, '/plano');
       const seen = calls.filter((call) => !receiverOf(call));
       assert.equal(seen.length, 1);
       assert.match(textOf(seen[0]), /dados seus/);
@@ -244,7 +306,7 @@ describe('bots com a API', { skip }, () => {
     it('não manda dica de cadastro a quem interage, e o botão das antigas ainda responde', async () => {
       const dora = person(8, 'Dora');
       const isTip = (call) => /ID da transação/.test(textOf(call)) && /Dica/.test(textOf(call));
-      for (const command of ['/pix', '/assinatura']) assert.deepEqual((await say(bots.sorteio, chatOf(dora), dora, command)).filter(isTip), []);
+      for (const command of ['/pix', '/plano']) assert.deepEqual((await say(bots.sorteio, chatOf(dora), dora, command)).filter(isTip), []);
       for (const data of ['mp_tip_off', 'mp_tip_on']) assert.match(texts(await tap(bots.sorteio, chatOf(dora), dora, data)), /não existe mais/);
     });
 
@@ -532,7 +594,7 @@ describe('bots com a API', { skip }, () => {
       assert.match(texts(await say(bot(), group, bia, undefined, photo('C #div', '#div'))), /assinatura ativa/);
       assert.match(texts(await say(bot(), group, voters[0], undefined, photo('D #div', '#div'))), /não inclui/);
       assert.match(texts(await say(bot(), chatOf(elite), elite, '/divulgar')), /1 de 3/);
-      assert.match(texts(await say(bots.sorteio, chatOf(elite), elite, '/assinatura')), /Plano:<\/b> Elite[\s\S]*1 de 3/);
+      assert.match(texts(await say(bots.sorteio, chatOf(elite), elite, '/plano')), /Seu plano: Elite[\s\S]*1 de 3/);
     });
 
     it('publica no canal só depois de um administrador aprovar, uma única vez', async () => {
@@ -1101,7 +1163,7 @@ describe('bots com a API', { skip }, () => {
     it('no grupo, o que só interessa a quem pediu é efêmero e o que é do grupo é público', async () => {
       const seen = async (bot, from, text, fields) => sent(await say(bots[bot], group, from, text, fields)).filter(({ payload }) => Number(payload.chat_id) === group.id).map(receiverOf);
       for (const { bot, from = owner, text, fields } of [
-        ...['/help@TesteBot', '/pix', '/assinatura', '/caixa', '/regulamento', '/cadastro', '/comprovante', '/settag'].map((text) => ({ bot: 'sorteio', text })),
+        ...['/help@TesteBot', '/pix', '/plano', '/acoes', '/regulamento', '/paguei', '/cadastro', '/comprovante', '/settag'].map((text) => ({ bot: 'sorteio', text })),
         ...['/help@TesteBot', '/commands', '/myid', '/livre', '/atendimento', '/divulgar', '/extralist', '/listtopics', '/mute', '/unban', '/fecharticket'].map((text) => ({ bot: 'guardaoi', text })),
         { bot: 'guardaoi', from: ana, text: '/mute', fields: reply(bia) },
         ...['/perfil', '/estatisticas', '/sprite', '/configsprites', '/votacao', '/x1 @alguem', '/agradecer'].map((text) => ({ bot: 'fortme', text })),

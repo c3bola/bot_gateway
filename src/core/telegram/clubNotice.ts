@@ -2,6 +2,7 @@ import type { Telegram } from 'telegraf';
 import type { InlineKeyboardMarkup } from 'telegraf/types';
 import { BotRuntime } from '../api/runtime';
 import { ClubRights, TelegramUser } from '../api/types';
+import { cached, forget } from '../cache';
 import { activeBots, RunningBot } from '../running';
 import { exclusiveGroups, fetchMember, isAbsent } from './clubTitle';
 import { esc, formatDate, formatMoney, mentionUser, saoPauloNow } from './html';
@@ -10,6 +11,10 @@ import { keyboard, sendPrivate, withRetry } from './message';
 
 const DAY_MS = 86_400_000;
 const INVITE_DAYS = 7;
+/** Pedir o /plano várias vezes seguidas devolve o mesmo convite, em vez de criar um a cada vez. */
+const INVITE_CACHE_SECONDS = 3600;
+const inviteKey = (chatId: number, userId: number): string => `club-invite:${chatId}:${userId}`;
+export const forgetClubInvite = (chatId: number, userId: number): Promise<void> => forget(inviteKey(chatId, userId));
 
 export const daysLeft = (date: string): number => Math.round((Date.parse(date) - Date.parse(saoPauloNow().date)) / DAY_MS);
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
@@ -28,8 +33,8 @@ export async function clubGroupButtons(userId: number): Promise<{ text: string; 
         // Banido no grupo: o convite não funcionaria, e a revisão é com a equipe.
         if (member?.status === 'kicked') break;
         const url = isAbsent(member)
-          ? (await withRetry(() => telegram.createChatInviteLink(group.chatId, {
-            name: `Clubinho ${userId}`, member_limit: 1, expire_date: Math.floor((Date.now() + INVITE_DAYS * DAY_MS) / 1000) }))).invite_link
+          ? await cached(inviteKey(group.chatId, userId), INVITE_CACHE_SECONDS, async () => (await withRetry(() => telegram.createChatInviteLink(group.chatId, {
+            name: `Clubinho ${userId}`, member_limit: 1, expire_date: Math.floor((Date.now() + INVITE_DAYS * DAY_MS) / 1000) }))).invite_link)
           : `https://t.me/c/${String(group.chatId).replace(/^-100/, '')}/1`;
         buttons.push({ text: `${isAbsent(member) ? '🚪 Entrar em' : '💬 Abrir'} ${group.name}`, url });
         break;
@@ -56,7 +61,7 @@ export async function clubConfirmation(runtime: BotRuntime, userId: number, extr
     ...(rights.isSuspended ? ['', '⏸️ Os benefícios estão suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.']
       : benefits.length ? ['', '⭐ <b>Seus benefícios</b>', ...benefits] : []),
     ...(buttons.some((item) => item.url.includes('/+') || item.url.includes('joinchat')) ? ['', `🚪 O convite para o grupo é só seu, serve para uma entrada e vale por ${INVITE_DAYS} dias.`] : []),
-    '', 'Use /assinatura para consultar a sua situação.',
+    '', 'Use /plano para ver o seu plano quando quiser.',
   ].join('\n');
   return { html, markup: buttons.length ? keyboard(buttons.map((item) => [item])) : undefined };
 }

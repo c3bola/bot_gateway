@@ -4,6 +4,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { Community } from '../../core/api/types';
 import { once } from '../../core/cache';
 import { Schedule } from '../../core/jobs/schedule';
+import { guardClubEntry } from '../../core/telegram/clubGuard';
 import { registerCommands } from '../../core/telegram/commands';
 import { esc, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
@@ -120,6 +121,7 @@ const admitOnce = async (ctx: Context, runtime: BotRuntime, chatId: number, user
 
 /** A entrada chega como mensagem de serviço e como `chat_member`; só a primeira conta. */
 async function joinOnce(ctx: Context, runtime: BotRuntime, group: Community, user: User): Promise<void> {
+  if (!await guardClubEntry(runtime, group, toUser(user))) return;
   if (!await once(`join:${runtime.botId}:${group.chatId}:${user.id}`, 20)) return;
   await handleJoin(ctx.telegram, runtime, group, toUser(user));
 }

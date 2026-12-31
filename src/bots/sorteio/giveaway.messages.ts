@@ -36,6 +36,8 @@ function bodyOf({ title, date, type, value, description }: Giveaway): string {
 
 function footerOf(giveaway: Giveaway): string {
   const { participants, status, drawnAt } = giveaway;
+  // Quem participa sabe de antemão como a chance é calculada.
+  const rule = status === 'Ativo' && giveaway.chanceText ? [esc(giveaway.chanceText)] : [];
   const lines = participants.length ? [`Participantes: ${participants.length}`] : [];
   if (status === 'Cancelado') lines.push('❌ <b>AÇÃO PROMOCIONAL CANCELADA</b>');
   if (status === 'Finalizado') {
@@ -45,7 +47,7 @@ function footerOf(giveaway: Giveaway): string {
     lines.push(`${winners.length === 1 ? 'O vencedor é' : 'Os vencedores são'}:\n${names.join('\n')}`);
     if (drawnAt) lines.push(`Ação realizada em: ${formatDateTime(drawnAt)}`);
   }
-  return lines.join('\n\n');
+  return [...rule, ...lines].join('\n\n');
 }
 
 /** O resultado sempre cabe na legenda: quem é cortado, se preciso, é o texto do sorteio. */

@@ -160,7 +160,14 @@ export interface Giveaway {
   date: string | null; status: 'Ativo' | 'Finalizado' | 'Cancelado'; winnersCount: number; requiresSubscription: boolean;
   groupId: string; groupName: string; groupTelegramId: number; imageUrl: string | null; telegramFileId: string | null;
   telegramMessageId: number | null; drawnAt: string | null; createdAt: string; botId?: string | null;
+  /** Como os ganhadores são escolhidos, numa frase. */
+  chanceText?: string | null;
   participants: { id: string; telegramId: number | null; name: string; username: string | null; avatar: string | null; isWinner: boolean; position: number | null }[];
+}
+
+export interface OpenGiveaway {
+  number: number; title: string; value: string | null; date: string | null; groupName: string; groupTelegramId: number; telegramMessageId: number;
+  participants: number; hasJoined: boolean; canJoin: boolean; requiresSubscription: boolean; luck: string | null;
 }
 
 export interface Subscriber {
@@ -238,10 +245,4 @@ export interface MercadoPagoUnmatchedPayload {
   paymentRecordId: string; mpPaymentId: string; amount: number; status: 'unmatched' | 'ambiguous' | 'refunded';
   payerName: string | null; payerCpf: string | null; payerEmail: string | null; payerBank?: string | null; endToEndId?: string | null;
 }
-export interface CashMonth {
-  month: string; subscribers: number; income: number; raffleIncome: number; raffleCosts: number; raffleBalance: number; communityIncome: number;
-}
-/** Sem papel na equipe, a API não envia a parte da comunidade nem os totais. */
-export type CashReport = { audience: 'staff'; months: CashMonth[]; total: CashMonth }
-  | { audience: 'member'; months: Omit<CashMonth, 'income' | 'communityIncome'>[] };
 export interface CashConfig { baseValue: number; rafflePercent: number; communityPercent: number; pixKey: string | null; pixHolder: string | null }

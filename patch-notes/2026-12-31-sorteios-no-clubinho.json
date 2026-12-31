@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-31",
+  "title": "Sorteios no Clubinho e bot mais simples",
+  "summary": "Os sorteios agora ficam no Clubinho, com chances que você escolhe em cada um. No bot, os comandos do Clubinho foram simplificados, e o grupo exclusivo só aceita quem está com a assinatura ativa.",
+  "version": "1.15.0",
+  "news": [
+    {
+      "title": "Comando /acoes",
+      "now": "Mostra as ações promocionais abertas, se a pessoa já está participando, a chance dela e o que ela já ganhou, com um botão que leva a cada uma."
+    },
+    {
+      "title": "A pessoa vê a própria chance",
+      "now": "Ao entrar numa ação promocional, o aviso já diz como está a chance dela. A mensagem do grupo explica a regra em uma frase."
+    }
+  ],
+  "rules": [
+    {
+      "title": "Tudo sobre o plano no /plano",
+      "before": "Havia dois comandos, /assinatura e /meuplano, cada um com uma parte, e nenhum levava ao grupo do Clubinho.",
+      "now": "O /plano mostra o plano, a validade, o título e os benefícios, com botões para o grupo do Clubinho, renovar e fazer upgrade. Quem não assina recebe o botão para assinar. Os nomes antigos continuam funcionando."
+    },
+    {
+      "title": "Depois de pagar, /paguei",
+      "before": "A pessoa precisava escolher entre /cadastro, para o ID do Pix, e /comprovante, para a foto.",
+      "now": "O /paguei aceita os dois: o ID libera na hora, e a foto ou o PDF vai para a equipe. Os nomes antigos continuam funcionando."
+    },
+    {
+      "title": "Grupo do Clubinho só com assinatura ativa",
+      "before": "Quem entrava no grupo exclusivo sem assinar, por um link repassado, por exemplo, ficava lá.",
+      "now": "O bot confere cada entrada e retira na hora quem não tem assinatura ativa, sem banir. A pessoa recebe no privado o caminho para assinar, e a retirada vai para o log de assinaturas. A equipe dos bots e os administradores do grupo podem ficar."
+    },
+    {
+      "title": "O /caixa saiu do bot",
+      "before": "Os membros viam no bot quanto entrou e quanto foi gasto com as ações promocionais.",
+      "now": "O comando não existe mais. O caixa fica só no painel.",
+      "link": {
+        "label": "Abrir a Caixa",
+        "route": "/vip/caixa"
+      }
+    }
+  ],
+  "todo": [
+    "O bot confere só as entradas daqui para a frente. Quem já está no grupo do Clubinho sem assinatura precisa ser retirado pela equipe.",
+    "Confira se o bot do sorteio ou o moderador é administrador do grupo do Clubinho e pode banir usuários: sem isso ele não consegue retirar ninguém, e avisa no log."
+  ]
+}

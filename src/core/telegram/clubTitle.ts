@@ -182,6 +182,24 @@ export async function restoreClubMember(userId: number): Promise<void> {
   if (rights?.benefits.falarGrupoFechado) await syncClubMember(userId);
 }
 
+/** Tira a pessoa do grupo sem bani-la: ela pode voltar quando assinar. Quem modera de verdade nunca é tocado e conta como `absent`. */
+export async function removeFromGroup(chatId: number, userId: number): Promise<'absent' | 'removed' | 'failed'> {
+  for (const { telegraf: { telegram }, runtime } of activeBots()) {
+    if (!(await runtime.communities()).some((item) => item.chatId === chatId)) continue;
+    try {
+      const member = await fetchMember(telegram, chatId, userId);
+      if (isAbsent(member) || member!.status === 'creator' || (member!.status === 'administrator' && !isTitleOnly(member!))) return 'absent';
+      await demoteIn(telegram, chatId, userId);
+      await withRetry(() => telegram.banChatMember(chatId, userId));
+      await withRetry(() => telegram.unbanChatMember(chatId, userId));
+      return 'removed';
+    } catch (error) {
+      console.warn(`[Clubinho] ${runtime.botId} não retirou ${userId} de ${chatId}:`, error instanceof Error ? error.message : error);
+    }
+  }
+  return 'failed';
+}
+
 /** Retira o cargo; no grupo exclusivo do Clubinho, retira também a pessoa. */
 export async function removeClubAccess(userId: number): Promise<TitleResult> {
   const holder = (await titleHolders()).find((item) => item.telegramId === userId);
@@ -189,19 +207,7 @@ export async function removeClubAccess(userId: number): Promise<TitleResult> {
   if (holder?.isOwner) return applyEverywhere(userId, clubTitleOf(holder), titlesOf(holder));
   const result = await applyEverywhere(userId, null, titlesOf(holder));
   for (const group of await exclusiveGroups()) {
-    // Banir e liberar em seguida só remove: a pessoa pode voltar quando renovar.
-    let outcome: 'absent' | 'removed' | 'failed' = 'failed';
-    for (const { telegraf: { telegram }, runtime } of activeBots()) {
-      if (outcome !== 'failed' || !(await runtime.communities()).some((item) => item.chatId === group.chatId)) continue;
-      outcome = await (async () => {
-        const member = await fetchMember(telegram, group.chatId, userId);
-        if (isAbsent(member) || member!.status === 'creator' || (member!.status === 'administrator' && !isTitleOnly(member!))) return 'absent' as const;
-        await demoteIn(telegram, group.chatId, userId);
-        await withRetry(() => telegram.banChatMember(group.chatId, userId));
-        await withRetry(() => telegram.unbanChatMember(group.chatId, userId));
-        return 'removed' as const;
-      })().catch(() => 'failed' as const);
-    }
+    const outcome = await removeFromGroup(group.chatId, userId);
     if (outcome === 'removed') result.updated.push(group.name);
     if (outcome === 'failed') result.failed.push(group.name);
   }

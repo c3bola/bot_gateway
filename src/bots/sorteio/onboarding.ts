@@ -22,7 +22,7 @@ export function planTable(plans: ClubPlan[], baseValue: number): string {
   return rows.map(({ name, monthly }) => `• <b>${esc(name)}</b>\n   ${PERIODS.map(([label, months]) => `${label}: ${formatMoney(monthly * months)}`).join(' · ')}`).join('\n');
 }
 
-/** `/start` no privado: o que é o bot, os planos e os dois jeitos de ativar a assinatura. */
+/** `/start` no privado: o que é o bot, os planos e como ativar a assinatura. */
 export async function sendWelcome(ctx: Context, runtime: BotRuntime): Promise<void> {
   const [config, plans, { accounts }] = await Promise.all([runtime.cashConfig(), runtime.clubPlans(), runtime.registrationStatus(ctx.from!.id)]);
   await respond(ctx, runtime, 'help/start', {
@@ -69,35 +69,36 @@ async function submitReceipt(ctx: Context, runtime: BotRuntime, receipt: Incomin
     + `<b>🤖 Conta já reconhecida:</b> ${isLinked ? 'sim (o PIX pode ter vindo de outra)' : 'não'}\n\n`
     + 'Para liberar: encaminhe o comprovante acima para mim no privado e responda a ele com <code>/sub</code> ou <code>/sub meses#valor</code>.',
     undefined, { actorId: user.id, summary: `Comprovante enviado por ${user.firstName}` });
-  await respond(ctx, runtime, 'comprovante/sent', { tip: isLinked ? '' : RECEIPT_TIP }, isLinked ? undefined : registerButton());
+  await respond(ctx, runtime, 'paguei/sent', { tip: isLinked ? '' : RECEIPT_TIP }, isLinked ? undefined : registerButton());
 }
 
-/** A próxima foto ou arquivo que a pessoa enviar no privado é o comprovante. */
-export async function waitForReceipt(ctx: Context, runtime: BotRuntime): Promise<void> {
+/** `/paguei` e o botão "Já paguei": o ID da transação libera na hora, e a próxima foto ou arquivo desta conversa é o comprovante. */
+export async function showPaid(ctx: Context, runtime: BotRuntime): Promise<void> {
+  const { profile, accounts } = await runtime.registrationStatus(ctx.from!.id);
   waiting.set(pendingKey(runtime, ctx.from!.id), Date.now() + RECEIPT_WAIT_SECONDS * 1000);
-  await respond(ctx, runtime, 'comprovante');
+  await respond(ctx, runtime, 'paguei',
+    { accounts: accounts.length ? `✅ <b>Contas já reconhecidas:</b>\n${accounts.map((label) => `• ${esc(label)}`).join('\n')}` : '' },
+    // O cadastro antigo não é mais usado, mas quem o fez continua podendo apagar.
+    profile ? keyboard([[button('🗑️ Apagar o meu nome e CPF', 'mp_reg_delete')]]) : undefined);
 }
 
-export function receiptCommands(runtime: BotRuntime): Record<string, CommandHandler> {
+export function paidCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    comprovante: async (ctx, { message }) => {
+    paguei: async (ctx, { message }) => {
       const replied = repliedMessage(message);
       if (replied && mediaOf(replied)) return submitReceipt(ctx, runtime, replied);
-      if (!isPrivateChat(ctx)) {
-        await replyHtml(ctx, '🧾 <b>Envio do comprovante</b>\n\nO que você envia no grupo todos veem: mande o comprovante no meu privado. Se ele já está aqui, responda à foto com /comprovante.',
-          keyboard([[{ text: '🧾 Enviar o comprovante', url: privateLink(ctx, 'comprovante') }]]));
-        return;
-      }
-      await waitForReceipt(ctx, runtime);
+      if (isPrivateChat(ctx)) return showPaid(ctx, runtime);
+      await replyHtml(ctx, '✅ <b>Já fez o PIX?</b>\n\nO que você envia no grupo todos veem, então libere a sua assinatura no meu privado. Se o comprovante já está aqui, responda a ele com /paguei.',
+        keyboard([[{ text: '✅ Liberar a minha assinatura', url: privateLink(ctx, 'paguei') }]]));
     },
   };
 }
 
-/** Foto com `/comprovante` na legenda, ou a primeira foto depois do comando. Verdadeiro quando tratou a mensagem. */
+/** Foto com `/paguei` (ou os nomes antigos) na legenda, ou a primeira foto depois do comando. Verdadeiro quando tratou a mensagem. */
 export async function handleReceiptMessage(ctx: Context, runtime: BotRuntime, message: IncomingMessage): Promise<boolean> {
   if (ctx.chat?.type !== 'private' || !message.from || !mediaOf(message)) return false;
   const key = pendingKey(runtime, message.from.id);
-  const captioned = /^\/(comprovante|recibo)(@\w+)?\b/i.test(message.caption ?? '');
+  const captioned = /^\/(paguei|comprovante|recibo)(@\w+)?\b/i.test(message.caption ?? '');
   if (!captioned && (waiting.get(key) ?? 0) < Date.now()) return false;
   await submitReceipt(ctx, runtime, message);
   return true;

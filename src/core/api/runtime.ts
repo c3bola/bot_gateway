@@ -1,8 +1,8 @@
 import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
-  ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CashReport, CommandResponse, Channel, ClubPlan, ClubUpgrade, UpgradeOrder, ClubRights, Community, CommunityPatch,
-  Extra, Giveaway, MembershipReport, MemberState, MetricsBatch, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TitleHolder, TelegramChat, TelegramUser, Ticket,
+  ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CommandResponse, Channel, ClubPlan, ClubUpgrade, UpgradeOrder, ClubRights, Community, CommunityPatch,
+  Extra, Giveaway, OpenGiveaway, MembershipReport, MemberState, MetricsBatch, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TitleHolder, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
 const query = (values: Record<string, string | number | undefined>): string => {
@@ -270,8 +270,13 @@ export class BotRuntime {
     return this.call('PATCH', `/giveaways/${encodeURIComponent(reference)}`, changes);
   }
 
-  joinGiveaway(reference: string | number, user: TelegramUser): Promise<{ result: 'joined' | 'already_joined' | 'closed' | 'subscription_required'; total: number }> {
+  joinGiveaway(reference: string | number, user: TelegramUser): Promise<{ result: 'joined' | 'already_joined' | 'closed' | 'subscription_required'; total: number; luck?: string | null }> {
     return this.call('POST', `/giveaways/${encodeURIComponent(reference)}/entries`, { user });
+  }
+
+  /** As ações abertas nos grupos da comunidade, com a situação e a chance desta pessoa, e o que ela já ganhou. */
+  personGiveaways(telegramUserId: number): Promise<{ open: OpenGiveaway[]; wins: { title: string; drawnAt: string }[] }> {
+    return this.call('GET', `/members/${telegramUserId}/giveaways`);
   }
 
   drawGiveaway(reference: string | number, winnersCount?: number): Promise<Giveaway> {
@@ -409,10 +414,6 @@ export class BotRuntime {
   /** Resposta de um comando com o texto do grupo, do painel ou nativo. Os valores já vão escapados. */
   response(command: string, input: { variant?: string; chatId?: number; values: Record<string, string | number>; suffix?: string }): Promise<CommandResponse> {
     return this.call('POST', `/commands/${encodeURIComponent(command)}/response`, input);
-  }
-
-  cash(requestedBy: number, month?: string): Promise<CashReport> {
-    return this.call('GET', `/cash${query({ requestedBy, month })}`);
   }
 
   cashConfig(): Promise<CashConfig> {

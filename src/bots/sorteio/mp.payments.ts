@@ -177,7 +177,7 @@ export function registerMercadoPagoPaymentButtons(bot: Telegraf, runtime: BotRun
       + `📆 <b>Válida até:</b> ${formatDate(result.subscriber.expiresAt)}\n`
       + `💰 <b>Valor pago:</b> ${formatMoney(result.amount)}\n`
       + `🤖 <b>Registro:</b> Automático (Mercado Pago)\n\n`
-      + '🏷️ Use /settag para escolher seu título e /assinatura para consultar seus benefícios.'
+      + '🏷️ Use /settag para escolher seu título e /plano para ver os seus benefícios.'
       + (titles?.failed.length ? `\n\n⚠️ Não foi possível aplicar o título em: ${titles.failed.map(esc).join(', ')}` : ''),
       notice?.markup,
     );

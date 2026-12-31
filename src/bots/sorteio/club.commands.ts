@@ -1,78 +1,72 @@
+import { Context, Telegraf } from 'telegraf';
+import type { InlineKeyboardButton } from 'telegraf/types';
 import { BotRuntime } from '../../core/api/runtime';
-import { CashConfig, CashMonth, CashReport, ClubPlan, ClubRights } from '../../core/api/types';
-import { benefitLines, clubConfirmation, daysLeft } from '../../core/telegram/clubNotice';
-import { MAX_TITLE, syncClubMember, titleSummary } from '../../core/telegram/clubTitle';
-import { CommandHandler } from '../../core/telegram/commands';
-import { commonValues, respond, sendResponse } from '../../core/telegram/customCommands';
-import { esc, formatDate, formatMoney, mentionUser, saoPauloNow, splitText } from '../../core/telegram/html';
+import { ClubPlan, ClubRights } from '../../core/api/types';
+import { benefitLines, clubConfirmation, clubGroupButtons, daysLeft } from '../../core/telegram/clubNotice';
+import { MAX_TITLE, syncClubMember, titleHolders, titleSummary } from '../../core/telegram/clubTitle';
+import { CommandHandler, registerAction } from '../../core/telegram/commands';
+import { respond } from '../../core/telegram/customCommands';
+import { esc, formatDate, formatMoney, mentionUser } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { keyboard, mediaOf, repliedMessage, replyHtml, sendExtra, sendPrivate, threadOf, toUser } from '../../core/telegram/message';
+import { button, isPrivateChat, keyboard, mediaOf, privateLink, repliedMessage, replyHtml, sendPrivate, toUser } from '../../core/telegram/message';
 import { scheduleText, upgradeCommand } from './club.upgrade';
 import { parsePayment } from './parse';
 
 const DAY_MS = 86_400_000;
-const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-
-const monthName = (month: string): string => `${MONTHS[Number(month.slice(5)) - 1]}/${month.slice(0, 4)}`;
 
 const SUB_HELP = '💳 <b>Registrar assinatura</b>\n\nEncaminhe para cá o comprovante enviado pela pessoa e responda a ele com:\n\n• <code>/sub</code> - 30 dias, no valor do plano da pessoa\n• <code>/sub meses#valor</code> - ex.: <code>/sub 3#9</code>\n'
   + '• <code>/sub DD/MM/AAAA#DD/MM/AAAA#valor</code> - ex.: <code>/sub 01/12/2026#31/12/2026#3</code>';
 
+const expiresText = (expiresAt: string | null): string => {
+  if (!expiresAt) return '';
+  const days = daysLeft(expiresAt);
+  return `📆 Válido até ${formatDate(expiresAt)} (${days < 1 ? 'termina hoje' : days === 1 ? 'falta 1 dia' : `faltam ${days} dias`})`;
+};
+
+/** `/plano`: tudo o que a pessoa tem, o caminho para o grupo do Clubinho e, para quem não assina, como assinar. */
+export async function showPlan(ctx: Context, runtime: BotRuntime, isPersonal = true): Promise<void> {
+  const userId = ctx.from!.id;
+  const rights = await runtime.clubRights(userId);
+  if (!rights) return respond(ctx, runtime, 'plano/none', {}, keyboard([[button('⭐ Assinar o Clubinho', 'club_pix')], [button('✅ Já paguei', 'mp_reg_start')]]));
+  const values = { plan: esc(rights.planName), expires: expiresText(rights.expiresAt) };
+  if (rights.isSuspended) return respond(ctx, runtime, 'plano/suspended', values);
+  // O convite serve para uma entrada: numa resposta que o grupo vê, outra pessoa poderia usá-lo.
+  const canInvite = isPersonal || isPrivateChat(ctx);
+  const [{ upgrades, order }, holders, group] = await Promise.all([
+    runtime.clubUpgrades(userId), titleHolders(), canInvite ? clubGroupButtons(userId) : [{ text: '🚪 Abrir o Clubinho no privado', url: privateLink(ctx, 'plano') }]]);
+  const title = rights.benefits.tagCustomizada && holders.find((item) => item.telegramId === userId)?.customTag;
+  const actions: InlineKeyboardButton[] = [
+    ...(rights.expiresAt ? [button('🔁 Renovar', 'club_pix')] : []), ...(upgrades.length && !order ? [button('⬆️ Upgrade', 'up_list')] : [])];
+  const rows = [...group.map((item): InlineKeyboardButton[] => [item]), ...(actions.length ? [actions] : [])];
+  await respond(ctx, runtime, 'plano', {
+    ...values, title: title ? `🏷️ <b>Título:</b> ${esc(title)}` : '', schedule: scheduleText(rights.schedule), benefits: benefitLines(rights).join('\n'), quotas: quotaLines(rights),
+    upgrade: order ? `⏳ Upgrade para ${esc(order.planName)} esperando o seu PIX de ${formatMoney(order.price)}. Veja em /upgrade.` : '',
+  }, rows.length ? keyboard(rows) : undefined);
+}
+
+/** `/pix`: os planos, a chave e o que fazer depois de pagar. */
+export async function showPix(ctx: Context, runtime: BotRuntime): Promise<unknown> {
+  const [config, plans] = await Promise.all([runtime.cashConfig(), runtime.clubPlans()]);
+  if (!config.pixKey) return replyHtml(ctx, '⚠️ A chave PIX ainda não foi cadastrada. Fale com um administrador.');
+  const months = [3, 6, 12].map((count) => `• ${count} meses = ${formatMoney(count * config.baseValue)}`).join('\n');
+  return respond(ctx, runtime, 'pix', {
+    base_value: formatMoney(config.baseValue), plans: planLines(plans), months, pix_key: esc(config.pixKey), holder: config.pixHolder ? `👤 <b>Titular:</b> ${esc(config.pixHolder)}` : '',
+  }, keyboard([[button('✅ Já paguei: liberar agora', 'mp_reg_start')]]));
+}
+
+/** Num grupo, o botão de assinar continua no privado, onde a pessoa vai colar o comprovante. */
+export function registerClubButtons(bot: Telegraf, runtime: BotRuntime): void {
+  registerAction(bot, runtime, /^club_pix$/, 'community', (ctx) =>
+    isPrivateChat(ctx) ? showPix(ctx, runtime) : ctx.answerCbQuery(undefined, { url: privateLink(ctx, 'pix') }));
+}
+
 export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {
-    assinatura: async (ctx) => {
-      const subscriber = (await runtime.subscribers()).find((item) => item.telegramId === ctx.from!.id && item.status !== 'Inativo');
-      const rights = await runtime.clubRights(ctx.from!.id);
-      if (!subscriber && rights) {
-        return respond(ctx, runtime, 'assinatura/admin', { quotas: quotaLines(rights) });
-      }
-      if (!subscriber) return respond(ctx, runtime, 'assinatura/none');
-      const { upgrades, order } = await runtime.clubUpgrades(ctx.from!.id);
-      await respond(ctx, runtime, 'assinatura', {
-        status: subscriber.isSuspended ? '⏸️ <b>Status:</b> Benefícios suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.' : '✅ <b>Status:</b> Ativa',
-        plan: rights ? esc(rights.planName) : 'Clubinho', expires: formatDate(subscriber.expiresAt), days: daysLeft(subscriber.expiresAt), monthly: formatMoney(subscriber.monthlyAmount),
-        title: subscriber.customTag ? `🏷️ <b>Título:</b> ${esc(subscriber.customTag)}` : '', quotas: quotaLines(rights), schedule: scheduleText(rights?.schedule),
-        upgrade: order ? `⏳ Upgrade para ${esc(order.planName)} esperando o seu PIX de ${formatMoney(order.price)}. Veja em /upgrade.`
-          : upgrades.length ? '⬆️ Quer um plano maior? Escolha por quantos meses com /upgrade.' : '',
-      });
-    },
-
-    meuplano: async (ctx) => {
-      const rights = await runtime.clubRights(ctx.from!.id);
-      if (!rights) return respond(ctx, runtime, 'meuplano/none');
-      const plan = esc(rights.planName);
-      if (rights.isSuspended) return respond(ctx, runtime, 'meuplano/suspended', { plan });
-      await respond(ctx, runtime, 'meuplano', { plan, expires: rights.expiresAt ? `📆 Válido até ${formatDate(rights.expiresAt)}` : '', benefits: benefitLines(rights).join('\n') });
-    },
+    plano: (ctx, { access }) => showPlan(ctx, runtime, access.isEphemeral),
 
     upgrade: upgradeCommand(runtime),
 
-    pix: async (ctx) => {
-      const [config, plans] = await Promise.all([runtime.cashConfig(), runtime.clubPlans()]);
-      if (!config.pixKey) return replyHtml(ctx, '⚠️ A chave PIX ainda não foi cadastrada. Fale com um administrador.');
-      const months = [3, 6, 12].map((count) => `• ${count} meses = ${formatMoney(count * config.baseValue)}`).join('\n');
-      await respond(ctx, runtime, 'pix', {
-        base_value: formatMoney(config.baseValue), plans: planLines(plans), months, pix_key: esc(config.pixKey), holder: config.pixHolder ? `👤 <b>Titular:</b> ${esc(config.pixHolder)}` : '',
-      },
-        keyboard([[{ text: '🤖 Já paguei: liberar sozinho', callback_data: 'mp_reg_start' }]]));
-    },
-
-    caixa: async (ctx, { args, context, message }) => {
-      if (args && !context.role) return replyHtml(ctx, '❌ Apenas administradores podem ver o histórico.\n\n💡 Use apenas /caixa para ver o mês corrente.');
-      const config = await runtime.cashConfig();
-      if (!args) {
-        const month = saoPauloNow().date.slice(0, 7);
-        const cash = await runtime.cash(ctx.from!.id, month);
-        const response = await runtime.response('caixa', {
-          variant: cash.audience === 'staff' ? 'main' : 'member', values: { ...commonValues(ctx, context), ...cashValues(config, month, cash) } });
-        return sendResponse(ctx.telegram, ctx.chat!.id, response, { replyTo: message.message_id, threadId: threadOf(message) });
-      }
-      const cash = await runtime.cash(ctx.from!.id);
-      if (cash.audience !== 'staff') return replyHtml(ctx, '❌ Apenas administradores podem ver o histórico.');
-      const report = cashReport(args.toLowerCase(), cash);
-      if (!report) return replyHtml(ctx, '❌ <b>Parâmetro inválido!</b>\n\n• <code>/caixa</code> - Caixa do mês corrente\n• <code>/caixa mes</code> - Histórico mensal completo\n• <code>/caixa mes:acoes</code> - Histórico do caixa de ações promocionais\n• <code>/caixa mes:comunidade</code> - Histórico do caixa da comunidade\n• <code>/caixa total</code> - Total acumulado\n• <code>/caixa total:detalhe</code> - Total com o detalhe de cada mês');
-      for (const part of splitText(report)) await ctx.telegram.sendMessage(ctx.chat!.id, part, sendExtra({ replyTo: message.message_id, threadId: threadOf(message) }));
-    },
+    pix: (ctx) => showPix(ctx, runtime),
 
     sub: async (ctx, { args, message }) => {
       const receipt = repliedMessage(message);
@@ -104,7 +98,7 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
 
     settag: async (ctx, { args, context }) => {
       const user = toUser(ctx.from!);
-      if (!context.isSubscriber) return replyHtml(ctx, '❌ <b>Apenas assinantes ativos podem escolher o título.</b>\n\nUse /assinatura para ver a sua situação ou /pix para assinar.');
+      if (!context.isSubscriber) return replyHtml(ctx, '❌ <b>Apenas assinantes ativos podem escolher o título.</b>\n\nUse /plano para ver a sua situação ou /pix para assinar.');
       if (!args) return respond(ctx, runtime, 'settag/usage');
       if (args.length > MAX_TITLE) return replyHtml(ctx, `❌ <b>Tag muito longa!</b>\n\nA sua tem ${args.length} caracteres; o máximo é ${MAX_TITLE}.`);
       await runtime.saveClubTag(user.id, args);
@@ -128,31 +122,3 @@ function planLines(plans: ClubPlan[]): string {
   return `📦 <b>Planos</b>\n${priced.map((plan) => `• ${esc(plan.name)}: ${formatMoney(plan.monthlyPrice!)}/mês${extras(plan) ? ` (${extras(plan)})` : ''}`).join('\n')}`;
 }
 
-/** Só a equipe recebe da API a parte da comunidade e o total: para os demais esses valores nem chegam ao texto. */
-function cashValues(config: CashConfig, month: string, cash: CashReport): Record<string, string | number> {
-  const report = cash.months[0];
-  const values = {
-    month: monthName(month), base_value: formatMoney(config.baseValue), raffle_income: formatMoney(report?.raffleIncome ?? 0),
-    raffle_costs: formatMoney(report?.raffleCosts ?? 0), raffle_balance: formatMoney(report?.raffleBalance ?? 0), subscribers: report?.subscribers ?? 0,
-  };
-  if (cash.audience !== 'staff') return values;
-  const { communityIncome, income } = cash.months[0] ?? { communityIncome: 0, income: 0 };
-  return { ...values, community_percent: config.communityPercent, community_income: formatMoney(communityIncome), total_income: formatMoney(income) };
-}
-
-function cashReport(option: string, { months, total }: { months: CashMonth[]; total: CashMonth }): string[] | null {
-  const raffle = (month: CashMonth) => [`   📥 Entrada: ${formatMoney(month.raffleIncome)}`, `   📤 Custos: ${formatMoney(month.raffleCosts)}`, `   💰 Saldo: ${formatMoney(month.raffleBalance)}`];
-  const complete = (month: CashMonth) => [...raffle(month), `   🏘️ Comunidade: ${formatMoney(month.communityIncome)}`, `   📊 Assinaturas: ${month.subscribers}`];
-  const history = (title: string, details: (month: CashMonth) => string[]) =>
-    [title, '', ...(months.length ? months.map((month) => [`📅 <b>${monthName(month.month)}</b>`, ...details(month), ''].join('\n')) : ['<i>Nenhum histórico disponível.</i>'])];
-  const summary = ['💰 <b>Total Acumulado</b>', '', '🎲 <b>Caixa de Ações Promocionais</b>', ...raffle(total), '', '🏘️ <b>Caixa da Comunidade</b>', `   💵 ${formatMoney(total.communityIncome)}`, '',
-    `💸 <b>Saldo geral:</b> ${formatMoney(total.raffleBalance + total.communityIncome)}`, `📅 <b>Meses registrados:</b> ${months.length}`, `👥 <b>Assinantes ativos:</b> ${total.subscribers}`];
-  switch (option) {
-    case 'mes': case 'mês': return history('📊 <b>Histórico Mensal Completo</b>', complete);
-    case 'mes:acoes': case 'mês:acoes': case 'mes:ações': case 'mês:ações': case 'mes:sorteio': case 'mês:sorteio': return history('🎲 <b>Histórico do Caixa de Ações Promocionais</b>', raffle);
-    case 'mes:comunidade': case 'mês:comunidade': return history('🏘️ <b>Histórico do Caixa da Comunidade</b>', (month) => [`   💵 ${formatMoney(month.communityIncome)}`]);
-    case 'total': return summary;
-    case 'total:detalhe': return [...summary, '', ...history('📊 <b>Detalhe por mês</b>', complete)];
-    default: return null;
-  }
-}

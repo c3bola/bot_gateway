@@ -3,39 +3,52 @@ import { BotRuntime } from '../../core/api/runtime';
 import { Subscriber } from '../../core/api/types';
 import { once } from '../../core/cache';
 import { every, Schedule } from '../../core/jobs/schedule';
+import { guardClubEntry, hasJoined } from '../../core/telegram/clubGuard';
 import { syncAllClub } from '../../core/telegram/clubTitle';
 import { registerCommands } from '../../core/telegram/commands';
 import { esc, formatDate, mentionPerson, saoPauloNow } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
-import { messageOf, replyHtml, sendPrivate, sleep } from '../../core/telegram/message';
+import { messageOf, replyHtml, sendPrivate, sleep, toUser } from '../../core/telegram/message';
 import { revokeSubscription } from './club.access';
-import { clubCommands } from './club.commands';
+import { clubCommands, registerClubButtons } from './club.commands';
 import { registerUpgradeButtons } from './club.upgrade';
 import { generalCommands } from './general.commands';
 import { giveawayCommands, registerGiveawayButtons } from './giveaway.commands';
 import { registerMercadoPagoPaymentButtons } from './mp.payments';
-import { handlePixIdMessage, mercadoPagoCommands, registerMercadoPagoRegistrationButtons } from './mp.registration';
-import { handleReceiptMessage, receiptCommands, registerOldTipButtons } from './onboarding';
+import { handlePixIdMessage, registerMercadoPagoRegistrationButtons } from './mp.registration';
+import { handleReceiptMessage, paidCommands, registerOldTipButtons } from './onboarding';
 
 const ROUTINE_TIME = '06:00';
 const TWO_DAYS = 2 * 86_400;
 
 export function setupSorteio(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerCommands(bot, runtime, {
-    ...giveawayCommands(runtime), ...clubCommands(runtime), ...generalCommands(runtime), ...mercadoPagoCommands(runtime), ...receiptCommands(runtime),
+    ...giveawayCommands(runtime), ...clubCommands(runtime), ...generalCommands(runtime), ...paidCommands(runtime),
   }, {
-    sensitive: ['assinatura', 'cadastro', 'caixa', 'comprovante', 'meuplano', 'sub', 'upgrade'],
+    sensitive: ['acoes', 'plano', 'paguei', 'sub', 'upgrade'],
     onAdminOnly: (ctx) => replyHtml(ctx, '❌ Apenas administradores podem usar este comando!'),
   });
   registerGiveawayButtons(bot, runtime);
   registerMercadoPagoRegistrationButtons(bot, runtime);
   registerMercadoPagoPaymentButtons(bot, runtime);
   registerUpgradeButtons(bot, runtime);
+  registerClubButtons(bot, runtime);
   registerOldTipButtons(bot, runtime);
+
+  // O moderador também confere: basta um dos dois ser administrador do grupo exclusivo.
+  bot.on('chat_member', async (ctx) => {
+    const { chat, old_chat_member: before, new_chat_member: after } = ctx.chatMember;
+    if (hasJoined(before, after)) await guardClubEntry(runtime, await runtime.community(chat.id), toUser(after.user));
+  });
 
   bot.on('message', async (ctx) => {
     const message = messageOf(ctx);
     if (!message) return;
+    const joined = message.new_chat_members ?? (message.community_chat_joined && message.from ? [message.from] : null);
+    if (joined) {
+      for (const user of joined) if (!user.is_bot) await guardClubEntry(runtime, await runtime.community(ctx.chat.id), toUser(user));
+      return;
+    }
     if (await handleReceiptMessage(ctx, runtime, message)) return;
     await handlePixIdMessage(ctx, runtime, message);
   });
