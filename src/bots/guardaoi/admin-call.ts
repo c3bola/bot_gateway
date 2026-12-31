@@ -75,7 +75,7 @@ export function registerAdminCallButtons(bot: Telegraf, runtime: BotRuntime): vo
     const admin = toUser(ctx.from!);
     const person = await telegram.getChatMember(group.chatId, userId).then((member) => toUser(member.user), () => ({ id: userId } as TelegramUser));
     const result = await punish(telegram, runtime, { type: 'ban', user: person, chatId: group.chatId, moderatorId: admin.id, source: 'manual', reason: DEFAULT_REASON },
-      { userId, name: fullName(person), username: person.username, by: admin.username ? `@${admin.username}` : fullName(admin), note: '<b>• Origem:</b> chamado aos administradores' });
+      { userId, name: fullName(person), username: person.username, by: fullName(admin), note: '<b>• Origem:</b> chamado aos administradores' });
     if (result.failed) return alert('❌ O Telegram recusou o banimento. Verifique minhas permissões.');
     await deleteQuietly(telegram, group.chatId, Number(reported));
     await deleteQuietly(telegram, group.chatId, callMessage?.message_id);

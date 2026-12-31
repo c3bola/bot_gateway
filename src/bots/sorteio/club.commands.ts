@@ -6,7 +6,7 @@ import { benefitLines, clubConfirmation, clubGroupButtons, daysLeft } from '../.
 import { MAX_TITLE, syncClubMember, titleHolders, titleSummary } from '../../core/telegram/clubTitle';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { respond } from '../../core/telegram/customCommands';
-import { esc, formatDate, formatMoney, mentionUser } from '../../core/telegram/html';
+import { esc, formatDate, formatMoney, mentionUser, staffName } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, isPrivateChat, keyboard, mediaOf, privateLink, repliedMessage, replyHtml, sendPrivate, toUser } from '../../core/telegram/message';
 import { scheduleText, upgradeCommand } from './club.upgrade';
@@ -84,11 +84,11 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       const subscriber = await runtime.registerPayment({ ...payment, user, requestedBy: ctx.from!.id, receiptFileId: media.fileId, receiptUniqueId: media.uniqueId });
       const [paid] = await runtime.payments(user.id);
       const days = Math.round((Date.parse(paid.endDate) - Date.parse(paid.startDate)) / DAY_MS);
-      const details = `👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n📅 <b>Início:</b> ${formatDate(paid.startDate)}\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n`
+      const details = `👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> ${runtime.userTag(user.id)}\n📅 <b>Início:</b> ${formatDate(paid.startDate)}\n📆 <b>Válida até:</b> ${formatDate(subscriber.expiresAt)}\n`
         + `⏰ <b>Período:</b> ${days} dias (${paid.months} ${paid.months === 1 ? 'mês' : 'meses'})\n💰 <b>Valor pago:</b> ${formatMoney(paid.amount)} (${formatMoney(paid.amount / paid.months)}/mês)\n💳 <b>Pagamento:</b> PIX`;
       // O pagamento já está salvo: daqui em diante uma falha do Telegram só vira aviso.
       const titles = await syncClubMember(user.id).catch(() => null);
-      await sendLog(ctx.telegram, runtime, 'subscription', `💳 <b>Assinatura Registrada</b>\n\n${details}\n👮 <b>Registrado por:</b> ${mentionUser(toUser(ctx.from!))}`,
+      await sendLog(ctx.telegram, runtime, 'subscription', `💳 <b>Assinatura Registrada</b>\n\n${details}\n👮 <b>Registrado por:</b> ${staffName(toUser(ctx.from!))}`,
         undefined, { actorId: ctx.from!.id, targetId: user.id });
       // Um comprovante antigo pode não deixar a assinatura vigente: aí não há o que confirmar.
       const notice = await clubConfirmation(runtime, user.id).catch(() => null);
@@ -103,7 +103,7 @@ export function clubCommands(runtime: BotRuntime): Record<string, CommandHandler
       if (args.length > MAX_TITLE) return replyHtml(ctx, `❌ <b>Tag muito longa!</b>\n\nA sua tem ${args.length} caracteres; o máximo é ${MAX_TITLE}.`);
       await runtime.saveClubTag(user.id, args);
       const result = await syncClubMember(user.id);
-      await sendLog(ctx.telegram, runtime, 'basic', `🏷️ <b>Nova Tag Definida</b>\n\n👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n🏷️ <b>Tag:</b> <code>${esc(args)}</code>\n\n${titleSummary(result)}`);
+      await sendLog(ctx.telegram, runtime, 'basic', `🏷️ <b>Nova Tag Definida</b>\n\n👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> ${runtime.userTag(user.id)}\n🏷️ <b>Tag:</b> <code>${esc(args)}</code>\n\n${titleSummary(result)}`);
       await respond(ctx, runtime, 'settag', { title: esc(args), result: titleSummary(result) });
     },
   };

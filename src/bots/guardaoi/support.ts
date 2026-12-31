@@ -3,7 +3,7 @@ import { commonValues, respond } from '../../core/telegram/customCommands';
 import { BotRuntime } from '../../core/api/runtime';
 import { Channel, TelegramUser, Ticket } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
-import { esc, formatDateTime, fullName, mentionPerson, mentionUser } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mentionPerson, mentionUser, staffName } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { announceHtml, button, editHtml, IncomingMessage, isPrivateChat, keyboard, privateLink, repliedMessage, replyHtml, sendExtra, sendPrivate, threadOf, toUser, withRetry } from '../../core/telegram/message';
 import { release } from './permissions';
@@ -79,7 +79,7 @@ export async function supportDestinations(runtime: BotRuntime, type: string): Pr
 
 /** Publica o ticket no grupo da equipe. Nulo quando nenhum destino aceitou: o ticket continua aberto e é respondido pelo painel. */
 export async function announceTicket(telegram: Telegram, runtime: BotRuntime, ticket: Ticket, user: TelegramUser, extraHtml?: string): Promise<Ticket | null> {
-  const text = `🆕 <b>Novo Ticket de Atendimento</b>\n\n🆔 Ticket: ${tag(ticket)}\n👤 Usuário: ${mentionUser(user)}${user.username ? ` (@${user.username})` : ''}\n🆔 UserID: <code>${user.id}</code>\n📋 Tipo: ${label(ticket)}\n📅 Data: ${formatDateTime(new Date())}${extraHtml ? `\n\n${extraHtml}` : ''}`;
+  const text = `🆕 <b>Novo Ticket de Atendimento</b>\n\n🆔 Ticket: ${tag(ticket)}\n👤 Usuário: ${mentionUser(user)}${user.username ? ` (@${user.username})` : ''}\n🆔 UserID: ${runtime.userTag(user.id)}\n📋 Tipo: ${label(ticket)}\n📅 Data: ${formatDateTime(new Date())}${extraHtml ? `\n\n${extraHtml}` : ''}`;
   for (const { chatId, threadId, purpose } of await supportDestinations(runtime, ticket.type)) {
     const notice = await withRetry(() => telegram.sendMessage(chatId, text,
       sendExtra({ threadId: threadId ?? undefined, markup: ticketButtons(ticket.id, '🔗 Criar Link de Atendimento') }))).catch((error) => {
@@ -174,7 +174,7 @@ export function registerSupportButtons(bot: Telegraf, runtime: BotRuntime): void
     if (!ticket) return ctx.answerCbQuery('⚠️ Este ticket já está fechado.', { show_alert: true });
     const message = ctx.callbackQuery!.message;
     const original = esc(message && 'text' in message ? message.text.split('\n\n🔗 Link criado por')[0] : '');
-    const by = mentionUser(toUser(ctx.from!));
+    const by = staffName(toUser(ctx.from!));
     if (action === 'create_link') {
       if (!ticket.user.telegramId) return ctx.answerCbQuery('⚠️ Esta pessoa não tem Telegram vinculado.', { show_alert: true });
       const result = await inviteUser(ctx, runtime, ticket);

@@ -41,21 +41,21 @@ async function votingTopic(telegram: Telegram, runtime: BotRuntime): Promise<Cha
 // ---- Textos ----
 
 /** Chamado aos administradores: ninguém pediu votação, então o texto pede para conferir antes de votar. */
-const reportText = (vote: BanVote, rulesUrl: string | null, status?: string): string => [
+const reportText = (runtime: BotRuntime, vote: BanVote, rulesUrl: string | null, status?: string): string => [
   '🚨 <b>Chamaram os administradores</b>', '',
   `${mentionPerson(vote.author)} chamou a equipe em <b>${esc(vote.groupName)}</b> e pode ser uma infração.`,
   'ℹ️ <b>Ninguém pediu uma votação:</b> este é um aviso para o Clubinho conferir.', '',
-  `👤 <b>Pessoa:</b> ${mentionPerson(vote.target)} (<code>${vote.target.telegramId}</code>)`, ...(vote.text ? [`💬 <b>Mensagem:</b> <i>${esc(vote.text)}</i>`] : []),
+  `👤 <b>Pessoa:</b> ${mentionPerson(vote.target)} (${runtime.userTag(vote.target.telegramId, vote.chatId)})`, ...(vote.text ? [`💬 <b>Mensagem:</b> <i>${esc(vote.text)}</i>`] : []),
   `🔗 <a href="${messageLink(vote.chatId, vote.messageId)}">Ver a mensagem denunciada</a>`, ...(rulesUrl ? [`📜 <a href="${esc(rulesUrl)}">Regras da comunidade</a>`] : []), '',
   status ?? `Verifique e, se for algo contra as regras, use o botão para votar.\n⏳ Até ${formatDateTime(vote.expiresAt)} · são necessários <b>${vote.required} votos</b>. A pessoa não foi silenciada.`,
 ].join('\n');
 
 const describeVote = async (telegram: Telegram, runtime: BotRuntime, vote: BanVote, status?: string): Promise<string> => vote.kind === 'report'
-  ? reportText(vote, (await rulesChannel(telegram, runtime).catch(() => null))?.url ?? null, status) : voteText(vote, status);
+  ? reportText(runtime, vote, (await rulesChannel(telegram, runtime).catch(() => null))?.url ?? null, status) : voteText(runtime, vote, status);
 
-const voteText = (vote: BanVote, status?: string): string => [
+const voteText = (runtime: BotRuntime, vote: BanVote, status?: string): string => [
   '🗳️ <b>Votação de banimento</b>', '',
-  `👤 <b>Pessoa:</b> ${mentionPerson(vote.target)} (<code>${vote.target.telegramId}</code>)`, `💬 <b>Grupo:</b> ${esc(vote.groupName)}`, `🙋 <b>Pedido por:</b> ${mentionPerson(vote.author)}`,
+  `👤 <b>Pessoa:</b> ${mentionPerson(vote.target)} (${runtime.userTag(vote.target.telegramId, vote.chatId)})`, `💬 <b>Grupo:</b> ${esc(vote.groupName)}`, `🙋 <b>Pedido por:</b> ${mentionPerson(vote.author)}`,
   ...(vote.text ? [`📜 <b>Mensagem:</b> <i>${esc(vote.text)}</i>`] : []), `🔗 <a href="${messageLink(vote.chatId, vote.messageId)}">Ver no grupo</a>`, '',
   status ?? `⏳ Até ${formatDateTime(vote.expiresAt)} · são necessários <b>${vote.required} votos</b> além de quem pediu.\nA pessoa fica silenciada até o fim da votação.`,
 ].join('\n');
@@ -155,7 +155,7 @@ export async function requestBanVote(ctx: Context, runtime: BotRuntime, group: C
     `🗳️ ${mentionUser(target)} está em silêncio até ${formatDateTime(opened.expiresAt)}, enquanto o Clubinho decide se a pessoa sai do grupo.`,
     sendExtra({ threadId: threadOf(message) })).catch(() => undefined);
   await sendLog(telegram, runtime, 'votacao',
-    `#VOTACAO 🗳️ <b>Votação aberta</b>\n\n<b>👤 Pessoa:</b> ${mentionUser(target)}\n<b>🆔 ID:</b> <code>${target.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>🙋 Pedido por:</b> ${mentionUser(author)}\n<b>⏳ Até:</b> ${formatDateTime(opened.expiresAt)}`,
+    `#VOTACAO 🗳️ <b>Votação aberta</b>\n\n<b>👤 Pessoa:</b> ${mentionUser(target)}\n<b>🆔 ID:</b> ${runtime.userTag(target.id, group.chatId)}\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>🙋 Pedido por:</b> ${mentionUser(author)}\n<b>⏳ Até:</b> ${formatDateTime(opened.expiresAt)}`,
     undefined, { outcome: 'pending', chatId: group.chatId, actorId: author.id, targetId: target.id, reference: vote.id });
   await notifyVoters(ctx, runtime, opened, voterIds);
 }
@@ -196,7 +196,7 @@ export async function openReport(telegram: Telegram, runtime: BotRuntime, group:
     if (!isNew) return vote;
     const opened = await publish(telegram, runtime, vote, topic);
     if (opened) await sendLog(telegram, runtime, 'votacao',
-      `#CHAMADO 🚨 <b>Clubinho avisado</b>\n\n<b>👤 Pessoa:</b> ${mentionUser(suspect.user)}\n<b>🆔 ID:</b> <code>${suspect.user.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>🙋 Chamado por:</b> ${mentionUser(author)}\n<b>⏳ Até:</b> ${formatDateTime(opened.expiresAt)}`,
+      `#CHAMADO 🚨 <b>Clubinho avisado</b>\n\n<b>👤 Pessoa:</b> ${mentionUser(suspect.user)}\n<b>🆔 ID:</b> ${runtime.userTag(suspect.user.id, group.chatId)}\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>🙋 Chamado por:</b> ${mentionUser(author)}\n<b>⏳ Até:</b> ${formatDateTime(opened.expiresAt)}`,
       undefined, { outcome: 'pending', chatId: group.chatId, actorId: author.id, targetId: suspect.user.id, reference: vote.id });
     return opened;
   } catch (error) {
@@ -235,7 +235,7 @@ async function publish(telegram: Telegram, runtime: BotRuntime, vote: BanVote, c
 async function notifyVoters({ telegram }: Context, runtime: BotRuntime, vote: BanVote, voterIds: number[]): Promise<void> {
   const notices: { telegramUserId: number; messageId?: number; error?: string }[] = [];
   for (const telegramUserId of voterIds) {
-    notices.push(await withRetry(() => telegram.sendMessage(telegramUserId, voteText(vote), sendExtra({ markup: keyboard([[voteButton(vote)]]) }))).then(
+    notices.push(await withRetry(() => telegram.sendMessage(telegramUserId, voteText(runtime, vote), sendExtra({ markup: keyboard([[voteButton(vote)]]) }))).then(
       (sent) => ({ telegramUserId, messageId: sent.message_id }), (error) => ({ telegramUserId, error: describe(error) })));
   }
   if (notices.length) await runtime.updateBanVote(vote.id, { notices });

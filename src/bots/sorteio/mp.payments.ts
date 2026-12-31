@@ -5,7 +5,7 @@ import { RunningBot, runningBots } from '../../core/running';
 import { clubConfirmation } from '../../core/telegram/clubNotice';
 import { syncClubMember } from '../../core/telegram/clubTitle';
 import { registerAction } from '../../core/telegram/commands';
-import { esc, formatDate, formatMoney, mentionUser } from '../../core/telegram/html';
+import { esc, formatDate, formatMoney, mentionUser, userTag } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, editHtml, keyboard, sendExtra, sendPrivate, sleep, toUser, withRetry } from '../../core/telegram/message';
 import { monthsText } from './club.upgrade';
@@ -78,7 +78,7 @@ export async function notifyMercadoPagoPix(
 ): Promise<{ delivered: boolean; supportAlerted: boolean }> {
   const telegramLabel = `${esc(payload.user.name)}${payload.user.username ? ` (@${esc(payload.user.username)})` : ''}`;
   const alertHtml = `💳 <b>Integração com Mercado Pago iniciada pelo usuário:</b> ${telegramLabel}, ${esc(payload.payerName)}\n`
-    + `🆔 <b>Telegram ID:</b> <code>${payload.user.telegramId}</code>\n`
+    + `🆔 <b>Telegram ID:</b> ${userTag(payload.user.telegramId)}\n`
     + `💰 <b>Valor PIX:</b> ${formatMoney(payload.amount)}\n`
     + `🆔 <b>Pagamento MP:</b> <code>${esc(payload.mpPaymentId)}</code>`;
 
@@ -188,7 +188,7 @@ export function registerMercadoPagoPaymentButtons(bot: Telegraf, runtime: BotRun
       'subscription',
       `🤖 <b>Assinatura Registrada Automaticamente (Mercado Pago)</b>\n\n`
       + `👤 <b>Usuário:</b> ${mentionUser(user)}\n`
-      + `🆔 <b>ID:</b> <code>${user.id}</code>\n`
+      + `🆔 <b>ID:</b> ${runtime.userTag(user.id)}\n`
       + `📦 <b>Plano:</b> ${esc(result.planName)}\n`
       + `⏰ <b>Período:</b> ${result.months} ${result.months === 1 ? 'mês' : 'meses'} (até ${formatDate(result.subscriber.expiresAt)})\n`
       + `💰 <b>Valor pago:</b> ${formatMoney(result.amount)}\n`
@@ -206,7 +206,7 @@ export function registerMercadoPagoPaymentButtons(bot: Telegraf, runtime: BotRun
     const notice = await clubConfirmation(runtime, user.id, ['🤖 <b>Registro:</b> Automático (Mercado Pago)']).catch(() => null);
     await editHtml(ctx, notice?.html ?? `⬆️ <b>Upgrade feito!</b>\n\n📦 <b>Plano:</b> ${esc(result.planName)}\n📆 <b>Válida até:</b> ${formatDate(result.endDate)}\n💰 <b>Valor pago:</b> ${formatMoney(result.amount)}`, notice?.markup);
     await sendLog(ctx.telegram, runtime, 'subscription',
-      `⬆️ <b>Upgrade de Plano (Mercado Pago)</b>\n\n👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n📦 <b>Novo plano:</b> ${esc(result.planName)}\n`
+      `⬆️ <b>Upgrade de Plano (Mercado Pago)</b>\n\n👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> ${runtime.userTag(user.id)}\n📦 <b>Novo plano:</b> ${esc(result.planName)}\n`
       + `📆 <b>Válida até:</b> ${formatDate(result.endDate)}\n💰 <b>Valor pago:</b> ${formatMoney(result.amount)}\n🆔 <b>Pagamento MP:</b> <code>${esc(result.mpPaymentId)}</code>`,
       undefined, { outcome: 'applied', actorId: user.id, targetId: user.id, reference: result.mpPaymentId });
   });

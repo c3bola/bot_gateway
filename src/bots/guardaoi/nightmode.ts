@@ -2,7 +2,7 @@ import { Telegram } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { Community, PermissionSet } from '../../core/api/types';
 import { CommandCall, CommandHandler } from '../../core/telegram/commands';
-import { esc, formatDateTime, mentionUser, saoPauloNow } from '../../core/telegram/html';
+import { esc, formatDateTime, saoPauloNow, staffName } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { announceHtml, deleteQuietly, replyHtml, threadOf, toUser, withRetry } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
@@ -130,7 +130,7 @@ export function nightModeCommands(runtime: BotRuntime): Record<string, CommandHa
     }
     const failed = results.filter((line) => line.startsWith('❌')).length;
     await sendLog(ctx.telegram, runtime, 'configuracao',
-      `#${word.toUpperCase()} ${icon} <b>Grupo ${done}</b>\n\n<b>👮 Admin:</b> ${mentionUser(toUser(ctx.from!))}\n<b>📅 Data:</b> ${formatDateTime(new Date())}\n\n${results.join('\n')}`);
+      `#${word.toUpperCase()} ${icon} <b>Grupo ${done}</b>\n\n<b>👮 Admin:</b> ${staffName(toUser(ctx.from!))}\n<b>📅 Data:</b> ${formatDateTime(new Date())}\n\n${results.join('\n')}`);
     // O aviso configurado já respondeu a quem está no próprio grupo.
     if (groups.length === 1 && announced.has(ctx.chat!.id) && !threadOf(call.message)) return;
     if (groups.length === 1 && !failed) {

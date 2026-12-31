@@ -3,7 +3,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { Giveaway, OpenGiveaway, TelegramUser } from '../../core/api/types';
 import { CommandHandler, registerAction } from '../../core/telegram/commands';
 import { respond } from '../../core/telegram/customCommands';
-import { esc, formatDate, formatDateTime, mention, mentionPerson, messageLink } from '../../core/telegram/html';
+import { esc, formatDate, formatDateTime, mentionPerson, messageLink, staffName } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { IncomingMessage, keyboard, replyHtml, toUser } from '../../core/telegram/message';
 import { announceResult, refreshSoon, winnersOf } from './giveaway.messages';
@@ -96,8 +96,7 @@ export function parseResult(message: Pick<IncomingMessage, 'text' | 'caption' | 
 }
 
 function logRaffle(ctx: Context, runtime: BotRuntime, title: string, giveaway: Giveaway, details: string[] = []): Promise<unknown> {
-  const { id, first_name: name } = ctx.from!;
   return sendLog(ctx.telegram, runtime, 'raffle', [
     title, '', `🎯 <b>Sorteio:</b> #${giveaway.number} ${esc(giveaway.title)}`, `💬 <b>Grupo:</b> ${esc(giveaway.groupName)}`, ...details.filter(Boolean),
-    `👮 <b>Por:</b> ${mention(id, name)} (<code>${id}</code>)`].join('\n'));
+    `👮 <b>Por:</b> ${staffName(toUser(ctx.from!))}`].join('\n'));
 }

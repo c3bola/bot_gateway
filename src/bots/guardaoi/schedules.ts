@@ -43,7 +43,7 @@ export function guardaoiSchedules(bot: Telegraf, runtime: BotRuntime): Schedule[
           retryLifts.push({ ...action, chatIds: failedChats, attempts: action.attempts + 1 });
         } else {
           await sendLog(bot.telegram, runtime, 'erro',
-            `#ERRO ⚠️ <b>Falha ao encerrar punição vencida</b>\n\n<b>• Tipo:</b> ${action.type}\n<b>• Usuário:</b> <code>${action.telegramUserId}</code>\n<b>• Grupos com falha:</b> <code>${failedChats.join(', ')}</code>`);
+            `#ERRO ⚠️ <b>Falha ao encerrar punição vencida</b>\n\n<b>• Tipo:</b> ${action.type}\n<b>• Usuário:</b> ${runtime.userTag(action.telegramUserId, action.chatIds[0])}\n<b>• Grupos com falha:</b> <code>${failedChats.join(', ')}</code>`);
         }
       }
     }),

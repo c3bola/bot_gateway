@@ -1,4 +1,5 @@
 import type { InlineKeyboardButton } from 'telegraf/types';
+import { userTag } from '../telegram/html';
 import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
@@ -67,8 +68,17 @@ export class BotRuntime {
 
   // ---- Comunidades, administradores e canais ----
   /** Grupos em que o bot está ligado. */
-  communities(): Promise<Community[]> {
-    return cached(this.key('communities'), 600, () => this.call('GET', '/communities'));
+  async communities(): Promise<Community[]> {
+    const communities = await cached<Community[]>(this.key('communities'), 600, () => this.call('GET', '/communities'));
+    for (const { chatId, mode } of communities) this.modes.set(chatId, mode ?? null);
+    return communities;
+  }
+
+  /** Modo de cada grupo já lido: os textos dos logs são montados sem esperar por nada. */
+  private readonly modes = new Map<number, string | null>();
+  /** A hashtag de uma pessoa nos logs, com as letras do modo do grupo. */
+  userTag(userId: number | string | null | undefined, chatId?: number | null): string {
+    return userTag(userId, chatId ? this.modes.get(chatId) : null);
   }
 
   /** Grupos da comunidade. Canais e grupos da equipe (atendimento e logs) ficam de fora de ações em massa como `/close all`. */

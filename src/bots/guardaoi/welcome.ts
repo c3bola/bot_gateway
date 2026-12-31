@@ -4,11 +4,11 @@ import { restoreClubMember } from '../../core/telegram/clubTitle';
 import { mediaSource } from '../../core/telegram/customCommands';
 import { ActionRecord, Community, TelegramUser } from '../../core/api/types';
 import { registerAction } from '../../core/telegram/commands';
-import { esc, formatDateTime, fullName, mentionUser } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mentionUser, staffName } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, editHtml, keyboard, toUser } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate } from '../../core/telegram/templates';
-import { detectScript, punishScript } from './filters';
+import { checkProfile, detectScript, punishScript } from './filters';
 import { DIRECT_BAN, enforce, punish, rememberWelcome } from './moderation.actions';
 import { isChatAdmin, memberStatus, release, restrict } from './permissions';
 
@@ -25,24 +25,28 @@ export async function handleJoin(telegram: Telegram, runtime: BotRuntime, group:
     await punishScript(telegram, runtime, group, user, `Auto-detecção: caracteres ${script} no nome`);
     if (group.config.autoDetection.globalAction === 'ban') return;
   }
+  // Já punida pelo alfabeto do nome, a pessoa não recebe outra punição pelo perfil.
+  const profile = script ? null : await checkProfile(telegram, runtime, group, user);
+  if (profile === 'ban') return;
+  const isFlagged = script !== null || profile !== null;
 
   const member = await runtime.updateMember(user.id, {
     chatId: group.chatId, status: 'active', firstName: user.firstName, lastName: user.lastName, username: user.username });
   const mute = actions.find((action) => action.type === 'mute' && action.source !== 'rules' && (action.groupId ? action.groupId === group.id : !group.isVip));
-  const isFree = member.rulesAccepted && !mute && script === null;
+  const isFree = member.rulesAccepted && !mute && !isFlagged;
   if (mute) await enforce(telegram, mute, user.id, [group.chatId]);
   // Sair e voltar não desfaz o silêncio de uma votação aberta: a restrição continua no Telegram.
   else if (member.isMutedManually) return;
   else if (isFree) await release(telegram, group.chatId, user.id).catch(() => undefined);
-  else if (!script) await restrict(telegram, group.chatId, user.id, group.config.permissions.newMembers).catch(() => undefined);
+  else if (!isFlagged) await restrict(telegram, group.chatId, user.id, group.config.permissions.newMembers).catch(() => undefined);
 
   // Assinante que volta ao grupo recupera o cargo.
-  if (!mute && !script) await restoreClubMember(user.id).catch((error) => console.warn('[Clubinho] Cargo não conferido na entrada:', error instanceof Error ? error.message : error));
+  if (!mute && !isFlagged) await restoreClubMember(user.id).catch((error) => console.warn('[Clubinho] Cargo não conferido na entrada:', error instanceof Error ? error.message : error));
 
   await sendWelcome(telegram, runtime, group, user);
   const warns = actions.filter((action) => action.type === 'warn' && action.groupId === group.id).length;
   await sendLog(telegram, runtime, 'boas-vindas', [
-    '#WELCOME 👋', `<b>• Nome:</b> ${mentionUser(user)}`, `<b>• ID:</b> <code>${user.id}</code>`, `<b>• Username:</b> ${user.username ? `@${user.username}` : 'não possui'}`,
+    '#WELCOME 👋', `<b>• Nome:</b> ${mentionUser(user)}`, `<b>• ID:</b> ${runtime.userTag(user.id, group.chatId)}`, `<b>• Username:</b> ${user.username ? `@${user.username}` : 'não possui'}`,
     `<b>• Grupo:</b> ${esc(group.name)}`, `<b>• Data:</b> ${formatDateTime(new Date())}`, '',
     mute ? '🔇 <b>Mute:</b> reaplicado' : isFree ? '✅ <b>Status:</b> livre (regras aceitas)' : '🔒 <b>Status:</b> restrito (aguardando /livre)',
     ...(warns ? [`⚠️ <b>Warns:</b> ${warns}/${group.config.punishments.warnLimit}`] : []),
@@ -105,7 +109,7 @@ export function registerWelcomeButtons(bot: Telegraf, runtime: BotRuntime): void
       { userId, name: fullName(person), username: person.username, by: fullName(toUser(ctx.from!)) });
     if (result.failed) return ctx.answerCbQuery('❌ O Telegram recusou o banimento. Verifique minhas permissões.', { show_alert: true });
     const message = ctx.callbackQuery!.message;
-    await editHtml(ctx, `${esc(message && 'text' in message ? message.text : '')}\n\n🚫 <b>BANIDO</b> por ${mentionUser(toUser(ctx.from!))} em ${formatDateTime(new Date())}`,
+    await editHtml(ctx, `${esc(message && 'text' in message ? message.text : '')}\n\n🚫 <b>BANIDO</b> por ${staffName(toUser(ctx.from!))} em ${formatDateTime(new Date())}`,
       keyboard([[button('🔓 Desbanir usuário', `unban_${userId}_${chatId}`)]]));
   });
 }

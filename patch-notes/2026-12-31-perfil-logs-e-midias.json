@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-31",
+  "title": "Palavras no perfil, logs mais limpos e controle das mídias",
+  "summary": "O GuardaOi passa a agir por palavras no nome, no sobrenome e na bio. Os logs mostram a equipe só pelo nome e o ID como hashtag. No painel dá para renomear, substituir e excluir imagens, e ajustar o tamanho das imagens e o volume dos sons do jogo.",
+  "version": "1.17.0",
+  "rules": [
+    {
+      "title": "Equipe nos logs",
+      "before": "O nome do administrador vinha com link para o perfil ou com o @ dele, e a pessoa era marcada.",
+      "now": "Aparece só o nome, em texto normal. Os membros continuam com o link para o perfil."
+    },
+    {
+      "title": "ID nos logs",
+      "before": "O ID era um número solto, e tocar nele no celular abria o discador.",
+      "now": "O ID é uma hashtag, por exemplo #BR1234: tocar nela pesquisa os logs da pessoa. As letras dizem o modo do grupo: STW em Salve o Mundo, LEGO em Lego e BR nos outros e onde não há grupo. /ban, /mute, /warn, /unban e /unmute aceitam o ID colado assim."
+    }
+  ],
+  "todo": [
+    "Conferir se o modo de cada grupo de Salve o Mundo e de Lego está certo no cadastro do grupo: é ele que escolhe as letras do ID.",
+    "Os logs antigos continuam como foram publicados: a pesquisa pela hashtag só encontra os novos."
+  ]
+}

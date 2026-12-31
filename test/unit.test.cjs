@@ -726,3 +726,59 @@ describe('jogos no Telegram', () => {
     assert.equal(load().withoutInline({ botInfo: { supports_inline_queries: true } }, markup), markup);
   });
 });
+
+describe('logs e perfil', () => {
+  const { Telegram } = require('telegraf');
+  // Carregados só dentro dos testes: antes do "before", a configuração sairia do .env.
+  const staffName = (...args) => require('../dist/core/telegram/html.js').staffName(...args);
+  const userTag = (...args) => require('../dist/core/telegram/html.js').userTag(...args);
+  const checkProfile = (...args) => require('../dist/bots/guardaoi/filters.js').checkProfile(...args);
+  const findInProfile = (...args) => require('../dist/bots/guardaoi/filters.js').findInProfile(...args);
+  const check = (changes = {}) => ({ status: true, firstName: true, lastName: true, bio: true, words: ['vendo contas', 'crypto', 'c++'], action: 'ban', ...changes });
+  const telegram = () => new Telegram('1:token', { apiRoot: process.env.TELEGRAM_API_ROOT });
+
+  it('o ID vira hashtag com as letras do modo, e a equipe aparece sem link', () => {
+    assert.deepEqual([userTag(1234), userTag(12345, 'Salve o mundo'), userTag(7, 'Lego'), userTag(7, 'Girls')], ['#BR1234', '#STW12345', '#LEGO7', '#BR7']);
+    assert.equal(staffName({ id: 1, firstName: 'Ana', lastName: '<b>' }), 'Ana &lt;b&gt;');
+    assert.ok(!staffName({ id: 1, firstName: '@ana_adm' }).includes('@ana_adm'));
+  });
+
+  it('acha a palavra inteira no nome, no sobrenome e na bio, só onde foi ligado', () => {
+    assert.deepEqual(findInProfile({ firstName: 'VENDO  Côntas' }, check()), { word: 'vendo contas', where: 'no nome' });
+    assert.deepEqual(findInProfile({ firstName: 'Ana', lastName: '𝗖𝗿𝘆𝗽𝘁𝗼' }, check()), { word: 'crypto', where: 'no sobrenome' });
+    assert.deepEqual(findInProfile({ bio: 'dev c++, sp' }, check()), { word: 'c++', where: 'na bio' });
+    assert.equal(findInProfile({ firstName: 'Cryptonita' }, check()), null);
+    assert.equal(findInProfile({ lastName: 'crypto' }, check({ lastName: false })), null);
+    assert.equal(findInProfile({ firstName: 'crypto' }, check({ status: false })), null);
+    assert.equal(findInProfile({ firstName: 'crypto' }, undefined), null);
+  });
+
+  const group = (profileCheck) => ({ id: 'g', chatId: -1005, name: 'Grupo', isVip: false, config: { profileCheck }, state: {} });
+  function runtime(role = null) {
+    const punished = [];
+    return { punished, botId: 'guardaoi', role: async () => role, channel: async () => ({ chatId: -900, threadId: null }), recordEvent: async () => undefined, updateAction: async () => undefined,
+      community: async () => ({ mode: 'Salve o mundo' }), userTag: (id) => userTag(id, 'Salve o mundo'),
+      punish: async (request) => { punished.push(request); return { action: { id: '1', type: request.type, reason: request.reason, groupName: 'Grupo', createdAt: new Date().toISOString(), expiresAt: null }, escalation: null, chatIds: [-1005], clubSuspended: false }; } };
+  }
+
+  it('lê a bio uma vez, apaga a mensagem e bane uma vez só', async () => {
+    harness.telegram.chats.set(70, { id: 70, type: 'private', first_name: 'Ana', bio: 'Crypto fácil' });
+    const own = runtime();
+    const user = { id: 70, firstName: 'Ana' };
+    for (const id of [1, 2]) assert.equal(await checkProfile(telegram(), own, group(check()), user, { message_id: id, text: 'oi' }), 'ban');
+    const calls = harness.takeCalls();
+    const count = (method) => calls.filter((call) => call.method === method).length;
+    assert.deepEqual([count('getChat'), count('deleteMessage'), count('banChatMember'), own.punished.length], [1, 2, 1, 1]);
+    assert.equal(own.punished[0].reason, 'Perfil: "crypto" na bio');
+    assert.match(calls.find((call) => call.method === 'sendMessage').payload.text, /ID:<\/b> #STW70/);
+  });
+
+  it('só avisar não pune, uma bio que falha não pune, e a equipe entra em paz', async () => {
+    const own = runtime();
+    for (const id of [1, 2]) assert.equal(await checkProfile(telegram(), own, group(check({ action: 'notify' })), { id: 71, firstName: 'crypto' }, { message_id: id }), null);
+    assert.deepEqual([harness.takeCalls().map(({ method }) => method), own.punished.length], [['sendMessage'], 0]);
+    harness.telegram.failures.push({ method: 'getChat', code: 400, description: 'Bad Request: chat not found' });
+    assert.equal(await checkProfile(telegram(), own, group(check()), { id: 72, firstName: 'Bia' }), null);
+    assert.equal(await checkProfile(telegram(), runtime('admin'), group(check()), { id: 73, firstName: 'crypto' }), null);
+  });
+});

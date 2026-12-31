@@ -3,7 +3,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { Community } from '../../core/api/types';
 import { CommandHandler } from '../../core/telegram/commands';
 import { mediaSource } from '../../core/telegram/customCommands';
-import { esc, fullName, mentionUser, splitText } from '../../core/telegram/html';
+import { esc, fullName, mentionUser, splitText, staffName } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { IncomingMessage, mediaOf, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
 import { renderTemplate, sendTemplate, toHtml } from '../../core/telegram/templates';
@@ -36,7 +36,7 @@ export async function answerExtra(ctx: Context, runtime: BotRuntime, group: Comm
 const keywordOf = (args: string): string => (args.split(/\s+/)[0] ?? '').replace(/^#/, '').toLowerCase();
 
 const logExtra = (ctx: Context, runtime: BotRuntime, title: string, keyword: string) => sendLog(ctx.telegram, runtime, 'extra',
-  `#EXTRA ${title}\n\n<b>#️⃣ Palavra:</b> #${esc(keyword)}\n<b>👮 Admin:</b> ${mentionUser(toUser(ctx.from!))}`, undefined, { actorId: ctx.from!.id });
+  `#EXTRA ${title}\n\n<b>#️⃣ Palavra:</b> #${esc(keyword)}\n<b>👮 Admin:</b> ${staffName(toUser(ctx.from!))}`, undefined, { actorId: ctx.from!.id });
 
 export function extraCommands(runtime: BotRuntime): Record<string, CommandHandler> {
   return {

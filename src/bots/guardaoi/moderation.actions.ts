@@ -6,7 +6,7 @@ import { redisClient } from '../../core/redis';
 import { notifyUnbanned } from '../../core/telegram/clubNotice';
 import { demoteIn, fetchMember, restoreClubMember } from '../../core/telegram/clubTitle';
 import { sendResponse } from '../../core/telegram/customCommands';
-import { esc, formatDateTime, fullName, mention, messageLink } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mention, messageLink, plainName, userTag } from '../../core/telegram/html';
 import { SentLog, sendLog } from '../../core/telegram/logs';
 import { button, deleteQuietly, IncomingMessage, keyboard, sendExtra, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
 import { release, restrict, SILENCED } from './permissions';
@@ -105,7 +105,7 @@ export function lift(telegram: Telegram, type: ActionType, userId: number, chatI
   return Promise.resolve([]);
 }
 
-export interface LogDetails { userId: number; name: string; username?: string | null; by: string; originalText?: string; note?: string; actorId?: number; failed?: boolean }
+export interface LogDetails { userId: number; name: string; username?: string | null; by: string; /** Modo do grupo, para a hashtag do ID. */ mode?: string | null; originalText?: string; note?: string; actorId?: number; failed?: boolean }
 
 const REFUSED = 'O Telegram recusou: o bot não é administrador ou não tem o direito necessário.';
 
@@ -114,12 +114,12 @@ export function actionLogText(action: ActionRecord, details: LogDetails, logId?:
     details.failed ? `${TITLES[action.type]} ❌ <b>NÃO APLICADO</b>` : TITLES[action.type], '',
     ...(details.failed ? [`<b>• Falha:</b> ${REFUSED}`] : []),
     `<b>• Nome:</b> ${mention(details.userId, details.name)}`,
-    `<b>• ID:</b> <code>${details.userId}</code>`,
+    `<b>• ID:</b> ${userTag(details.userId, details.mode)}`,
     `<b>• Username:</b> ${details.username ? `@${esc(details.username)}` : 'não possui'}`,
     `<b>• Grupo:</b> ${esc(action.groupName ?? 'Todos')}`,
     `<b>• Data:</b> ${formatDateTime(action.createdAt)}`,
     ...(action.type === 'warn' ? [] : [`<b>• Duração:</b> ${action.expiresAt ? `até ${formatDateTime(action.expiresAt)}` : 'indefinida'}`]),
-    `<b>• Por:</b> ${esc(details.by)}`,
+    `<b>• Por:</b> ${plainName(details.by)}`,
     `<b>• Motivo:</b> ${esc(action.reason ?? 'Não informado')}`,
   ];
   if (details.note) lines.push(details.note);
@@ -131,7 +131,8 @@ export function actionLogText(action: ActionRecord, details: LogDetails, logId?:
 export const undoBanKeyboard = (userId: number, chatId: number): InlineKeyboardMarkup => keyboard([[button('🔓 Desbanir', `unban_${userId}_${chatId}`)]]);
 
 /** Publica a punição no tópico dela. No banimento, o ID do log entra no próprio texto. */
-export async function logAction(telegram: Telegram, runtime: BotRuntime, action: ActionRecord, details: LogDetails, chatId: number, kind: string = action.type): Promise<SentLog | null> {
+export async function logAction(telegram: Telegram, runtime: BotRuntime, action: ActionRecord, about: LogDetails, chatId: number, kind: string = action.type): Promise<SentLog | null> {
+  const details: LogDetails = { ...about, mode: (await runtime.community(chatId).catch(() => undefined))?.mode };
   // Não há o que desfazer quando o banimento não aconteceu.
   const markup = action.type === 'ban' && !details.failed ? undoBanKeyboard(details.userId, chatId) : undefined;
   return sendLog(telegram, runtime, kind, actionLogText(action, details), markup, {
@@ -246,6 +247,7 @@ export async function applyModeration(telegram: Telegram, runtime: BotRuntime, o
         username: order.user.username,
         by: order.action.moderator ?? 'Administrador',
         note: '✏️ Motivo atualizado pelo painel.',
+        mode: order.chatIds?.[0] ? (await runtime.community(order.chatIds[0]).catch(() => undefined))?.mode : null,
       }, order.logMessageId);
       const markup = order.action.type === 'ban' && order.action.status === 'active' ? undoBanKeyboard(order.user.telegramId, order.chatIds?.[0] ?? 0) : undefined;
       const isEdited = await telegram.editMessageText(order.logChatId, order.logMessageId, undefined, text, sendExtra({ markup })).then(() => true, () => false);
@@ -273,8 +275,8 @@ export async function applyModeration(telegram: Telegram, runtime: BotRuntime, o
     // Sem registro e sem banimento no Telegram, nada mudou.
     if (!action.id && !wasBanned) return { failedChatIds, log: null, wasBanned };
     const log = await sendLog(telegram, runtime, 'liberacao',
-      `#LIBERACAO 🔓 <b>Punição removida pelo painel</b>\n\n<b>👤 Usuário:</b> ${mention(userId, name)}\n<b>🆔 ID:</b> <code>${userId}</code>\n`
-      + `<b>📋 Grupo:</b> ${esc(action.groupName ?? 'Todos')}\n<b>Punição:</b> ${action.type}${order.by ? `\n<b>👮 Por:</b> ${esc(order.by)}` : ''}${failedChatIds.length ? `\n<b>• Atenção:</b> ${failedChatIds.length} grupo(s) recusaram a operação` : ''}`,
+      `#LIBERACAO 🔓 <b>Punição removida pelo painel</b>\n\n<b>👤 Usuário:</b> ${mention(userId, name)}\n<b>🆔 ID:</b> ${runtime.userTag(userId, chatIds[0])}\n`
+      + `<b>📋 Grupo:</b> ${esc(action.groupName ?? 'Todos')}\n<b>Punição:</b> ${action.type}${order.by ? `\n<b>👮 Por:</b> ${plainName(order.by)}` : ''}${failedChatIds.length ? `\n<b>• Atenção:</b> ${failedChatIds.length} grupo(s) recusaram a operação` : ''}`,
       undefined, { outcome: 'reverted', chatId: chatIds.length === 1 ? chatIds[0] : null, targetId: userId, reference: action.id });
     return { failedChatIds, log, wasBanned };
   }

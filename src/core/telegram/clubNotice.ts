@@ -87,7 +87,7 @@ async function logSiteChoice(telegram: Telegram, runtime: BotRuntime, userId: nu
   if (!payment) return;
   const name = subscribers.find((item) => item.telegramId === userId)?.name;
   await sendLog(telegram, runtime, 'subscription',
-    `🤖 <b>${payment.isUpgrade ? 'Upgrade Registrado' : 'Assinatura Registrada'} pelo site (Mercado Pago)</b>\n\n👤 <b>Usuário:</b> ${mentionUser({ id: userId, firstName: name })}\n🆔 <b>ID:</b> <code>${userId}</code>\n`
+    `🤖 <b>${payment.isUpgrade ? 'Upgrade Registrado' : 'Assinatura Registrada'} pelo site (Mercado Pago)</b>\n\n👤 <b>Usuário:</b> ${mentionUser({ id: userId, firstName: name })}\n🆔 <b>ID:</b> ${runtime.userTag(userId)}\n`
     + `📦 <b>Plano:</b> ${esc(payment.planName ?? 'Clubinho')}\n📆 <b>Válida até:</b> ${formatDate(payment.endDate)}\n💰 <b>Valor pago:</b> ${formatMoney(payment.amount)}`,
     undefined, { outcome: 'applied', actorId: userId, targetId: userId, reference: payment.mpPaymentId ?? undefined });
 }
@@ -99,6 +99,6 @@ export async function notifyFromPanel({ telegraf: { telegram }, runtime }: Runni
   if (!notice || await sendPrivate(telegram, userId, notice.html, notice.markup)) return;
   const person: TelegramUser = { id: userId, firstName: (await runtime.subscribers()).find((item) => item.telegramId === userId)?.name };
   await sendLog(telegram, runtime, 'subscription',
-    `ℹ️ <b>Assinante sem aviso</b>\n\n👤 <b>Usuário:</b> ${mentionUser(person)}\n🆔 <b>ID:</b> <code>${userId}</code>\n\nO pagamento foi registrado, mas a pessoa nunca iniciou o bot ou o bloqueou, e não recebeu a confirmação nem o link do Clubinho.`,
+    `ℹ️ <b>Assinante sem aviso</b>\n\n👤 <b>Usuário:</b> ${mentionUser(person)}\n🆔 <b>ID:</b> ${runtime.userTag(userId)}\n\nO pagamento foi registrado, mas a pessoa nunca iniciou o bot ou o bloqueou, e não recebeu a confirmação nem o link do Clubinho.`,
     undefined, { outcome: 'failed', targetId: userId });
 }

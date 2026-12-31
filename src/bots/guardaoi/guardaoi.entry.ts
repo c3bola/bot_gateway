@@ -44,7 +44,7 @@ export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
       }
       await replyHtml(ctx, '🚫 <b>ACESSO NEGADO, JOGADOR!</b>\n\nEste comando é exclusivo dos administradores.');
       await sendLog(ctx.telegram, runtime, 'erro',
-        `#ALERTA 🚨 <b>Tentativa sem permissão</b>\n\n<b>👤 Usuário:</b> ${mentionUser(toUser(ctx.from!))}\n<b>🆔 ID:</b> <code>${ctx.from!.id}</code>\n<b>⌨️ Comando:</b> /${call.name}\n<b>💬 Local:</b> ${esc(call.context.communityName ?? 'Privado')}`,
+        `#ALERTA 🚨 <b>Tentativa sem permissão</b>\n\n<b>👤 Usuário:</b> ${mentionUser(toUser(ctx.from!))}\n<b>🆔 ID:</b> ${runtime.userTag(ctx.from!.id, groupIdOf(ctx))}\n<b>⌨️ Comando:</b> /${call.name}\n<b>💬 Local:</b> ${esc(call.context.communityName ?? 'Privado')}`,
         undefined, { outcome: 'failed', chatId: groupIdOf(ctx), actorId: ctx.from!.id });
     },
   });

@@ -216,7 +216,7 @@ export function registerConfigMenu(bot: Telegraf, runtime: BotRuntime): void {
       return show(ctx, { html: `⚠️ Remover <code>${id}</code> dos administradores do bot?`, rows: [[button('✅ Sim, remover', `cfg_admin_${id}_confirm`), button('❌ Cancelar', 'cfg_admins')]] });
     }
     await runtime.removeAdmin(Number(id), ctx.from!.id);
-    await logConfig(ctx, runtime, 'Administração', `➖ Administrador removido: <code>${id}</code>`);
+    await logConfig(ctx, runtime, 'Administração', `➖ Administrador removido: ${runtime.userTag(id)}`);
     await showAdmins(ctx);
   });
 

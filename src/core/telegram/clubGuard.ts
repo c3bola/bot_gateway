@@ -30,7 +30,7 @@ async function removeVisitor(group: Community, user: TelegramUser): Promise<void
     if (outcome === 'absent') return;
     const bot = clubBot() ?? activeBots()[0];
     const { telegraf: { telegram }, runtime } = bot;
-    const person = `👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> <code>${user.id}</code>\n💬 <b>Grupo:</b> ${esc(group.name)}`;
+    const person = `👤 <b>Usuário:</b> ${mentionUser(user)}\n🆔 <b>ID:</b> ${runtime.userTag(user.id, group.chatId)}\n💬 <b>Grupo:</b> ${esc(group.name)}`;
     const details = { chatId: group.chatId, targetId: user.id };
     if (outcome === 'failed' || outcome === 'admin') {
       await sendLog(telegram, runtime, 'subscription', `⚠️ <b>Entrou no grupo do Clubinho sem assinatura ativa</b>\n\n${person}\n\n${outcome === 'admin' ? 'O Telegram não deixa o bot retirar um administrador do grupo. Retire o cargo da pessoa ou retire-a à mão.'

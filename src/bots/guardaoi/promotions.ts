@@ -4,7 +4,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { Channel, ClubRights, Community, Promotion, ReserveResult } from '../../core/api/types';
 import { once } from '../../core/cache';
 import { CommandHandler, registerAction, replyWithError } from '../../core/telegram/commands';
-import { esc, formatDate, mentionPerson, mentionUser, messageLink } from '../../core/telegram/html';
+import { esc, formatDate, mentionPerson, mentionUser, messageLink, staffName, userTag } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { button, editHtml, IncomingMessage, isPermanent, keyboard, replyHtml, sendExtra, sendPrivate, toUser, withRetry } from '../../core/telegram/message';
 import { relayFromUser } from './support';
@@ -83,7 +83,7 @@ async function pin(telegram: Telegram, runtime: BotRuntime, promotionId: string,
 
 const logPin = (telegram: Telegram, runtime: BotRuntime, person: string, userId: number, group: string, chatId: number, messageId: number, pinned: boolean, caption: string) =>
   sendLog(telegram, runtime, 'divulgacao',
-    `#DIVULGACAO ${pinned ? '📌 <b>Divulgação fixada</b>' : '❌ <b>Divulgação não fixada</b>'}\n\n<b>👤 Membro:</b> ${person}\n<b>🆔 ID:</b> <code>${userId}</code>\n<b>💬 Grupo:</b> ${esc(group)}\n`
+    `#DIVULGACAO ${pinned ? '📌 <b>Divulgação fixada</b>' : '❌ <b>Divulgação não fixada</b>'}\n\n<b>👤 Membro:</b> ${person}\n<b>🆔 ID:</b> ${runtime.userTag(userId, chatId)}\n<b>💬 Grupo:</b> ${esc(group)}\n`
     + `${pinned ? '' : '<b>Motivo:</b> o bot não pode fixar mensagens aqui. O saldo não foi gasto.\n'}<b>📝 Legenda:</b> ${esc(caption.slice(0, 200))}\n<b>🔗 Link:</b> <a href="${messageLink(chatId, messageId)}">Ver mensagem</a>`,
     undefined, { outcome: pinned ? 'applied' : 'failed', chatId, actorId: userId });
 
@@ -111,7 +111,7 @@ const reasonKeyboard = (id: string): InlineKeyboardMarkup => keyboard([...REASON
 const checkKeyboard = (id: string): InlineKeyboardMarkup => keyboard([[button('✅ Saiu no canal', `pr_yes_${id}`)], [button('↩️ Não saiu: voltar à análise', `pr_not_${id}`)]]);
 
 const requestText = (promotion: Promotion, status: string): string =>
-  `📰 <b>Pedido de divulgação no canal</b>\n\n👤 <b>Membro:</b> ${mentionPerson(promotion.user)}${promotion.user.username ? ` (@${esc(promotion.user.username)})` : ''}\n🆔 <code>${promotion.user.telegramId}</code>\n📅 <b>Prazo:</b> ${promotion.expiresAt ? formatDate(promotion.expiresAt) : '-'}\n\n${status}`;
+  `📰 <b>Pedido de divulgação no canal</b>\n\n👤 <b>Membro:</b> ${mentionPerson(promotion.user)}${promotion.user.username ? ` (@${esc(promotion.user.username)})` : ''}\n🆔 ${userTag(promotion.user.telegramId)}\n📅 <b>Prazo:</b> ${promotion.expiresAt ? formatDate(promotion.expiresAt) : '-'}\n\n${status}`;
 
 /** Grupo da equipe: o destino da divulgação ou, sem ele, o de qualquer atendimento. */
 async function reviewChannel(runtime: BotRuntime): Promise<Channel | undefined> {
@@ -163,7 +163,7 @@ async function requestChannelPost(ctx: Context, runtime: BotRuntime, message: In
   try {
     const photo = await sendFrozen(ctx.telegram, review, { fileId: message.photo!.at(-1)!.file_id, caption: message.caption ?? null, captionEntities: (message.caption_entities ?? []) as MessageEntity[] });
     const card = await ctx.telegram.sendMessage(review.chatId,
-      `📰 <b>Pedido de divulgação no canal</b>\n\n👤 <b>Membro:</b> ${mentionUser(user)}${user.username ? ` (@${esc(user.username)})` : ''}\n🆔 <code>${user.id}</code>\n📦 <b>Plano:</b> ${esc(reserved.rights!.planName)}\n\n⏳ Aguardando um administrador.`,
+      `📰 <b>Pedido de divulgação no canal</b>\n\n👤 <b>Membro:</b> ${mentionUser(user)}${user.username ? ` (@${esc(user.username)})` : ''}\n🆔 ${userTag(user.id)}\n📦 <b>Plano:</b> ${esc(reserved.rights!.planName)}\n\n⏳ Aguardando um administrador.`,
       sendExtra({ replyTo: photo.message_id, threadId: review.threadId ?? undefined, markup: reviewKeyboard(id) }));
     await runtime.reviewPromotion(id, { chatId: review.chatId, threadId: review.threadId, messageId: card.message_id });
   } catch (error) {
@@ -179,7 +179,7 @@ async function publish(ctx: Context, runtime: BotRuntime, id: string): Promise<u
   const news = await runtime.channel('noticias');
   if (!news) return ctx.answerCbQuery('⚠️ O canal de notícias não está configurado no painel.', { show_alert: true });
   const { eligible, promotion } = await runtime.approvePromotion(id, ctx.from!.id);
-  const by = mentionUser(toUser(ctx.from!));
+  const by = staffName(toUser(ctx.from!));
   if (!eligible) {
     await editHtml(ctx, requestText(promotion, '🚫 Não publicado: a pessoa não tem mais direito a esta divulgação.'));
     return sendPrivate(ctx.telegram, promotion.user.telegramId!, '🚫 A sua divulgação não foi publicada porque a assinatura ou o plano mudou durante a análise.');
@@ -227,16 +227,16 @@ export function registerPromotionButtons(bot: Telegraf, runtime: BotRuntime): vo
     const reason = REASONS[Number(index)];
     if (!reason) return;
     const { promotion, ticketId } = await runtime.rejectPromotion(id, ctx.from!.id, reason);
-    await editHtml(ctx, requestText(promotion, `❌ Desaprovado por ${mentionUser(toUser(ctx.from!))}: ${esc(reason)}\n\n🎫 Atendimento #${ticketId.toUpperCase()}. Responda a esta mensagem para falar com a pessoa.`),
+    await editHtml(ctx, requestText(promotion, `❌ Desaprovado por ${staffName(toUser(ctx.from!))}: ${esc(reason)}\n\n🎫 Atendimento #${ticketId.toUpperCase()}. Responda a esta mensagem para falar com a pessoa.`),
       keyboard([[button('🔒 Encerrar Ticket', `close_ticket_${ticketId}`)]]));
     await sendPrivate(ctx.telegram, promotion.user.telegramId!,
       `❌ <b>A sua divulgação no canal não foi aprovada.</b>\n\n<b>Motivo:</b> ${esc(reason)}\n\nO seu saldo foi devolvido. Abri o atendimento <b>#${ticketId.toUpperCase()}</b>: escreva aqui para falar com a equipe.`);
-    await sendLog(ctx.telegram, runtime, 'divulgacao', `#DIVULGACAO ❌ <b>Recusada no canal</b>\n\n<b>👤 Membro:</b> ${mentionPerson(promotion.user)}\n<b>👮 Por:</b> ${mentionUser(toUser(ctx.from!))}\n<b>Motivo:</b> ${esc(reason)}`,
+    await sendLog(ctx.telegram, runtime, 'divulgacao', `#DIVULGACAO ❌ <b>Recusada no canal</b>\n\n<b>👤 Membro:</b> ${mentionPerson(promotion.user)}\n<b>👮 Por:</b> ${staffName(toUser(ctx.from!))}\n<b>Motivo:</b> ${esc(reason)}`,
       undefined, { outcome: 'reverted', actorId: ctx.from!.id, targetId: promotion.user.telegramId, reference: id });
   });
   registerAction(bot, runtime, /^pr_(yes|not)_([0-9a-f-]{36})$/, 'admin', async (ctx, [, answer, id]) => {
     const promotion = await runtime.finishPromotion(id, { result: answer === 'yes' ? 'consumed' : 'failed', checkedBy: ctx.from!.id, reason: answer === 'yes' ? null : 'Conferido: não saiu no canal.' });
-    if (answer === 'yes') return announcePublished(ctx, runtime, promotion, mentionUser(toUser(ctx.from!)));
+    if (answer === 'yes') return announcePublished(ctx, runtime, promotion, staffName(toUser(ctx.from!)));
     await editHtml(ctx, requestText(promotion, '⏳ Aguardando um administrador.'), reviewKeyboard(id));
   });
 }

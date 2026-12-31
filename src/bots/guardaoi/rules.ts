@@ -88,7 +88,7 @@ async function acceptRules(telegram: Telegram, runtime: BotRuntime, user: Telegr
 
 function logRelease(telegram: Telegram, runtime: BotRuntime, user: TelegramUser, method: string, { groups, blocked }: Released): Promise<unknown> {
   return sendLog(telegram, runtime, 'liberacao',
-    `#LIBERACAO 🔓 <b>Permissões Liberadas</b>\n\n<b>👤 Usuário:</b> ${mentionUser(user)}\n<b>🆔 ID:</b> <code>${user.id}</code>\n<b>📅 Data:</b> ${formatDateTime(new Date())}\n`
+    `#LIBERACAO 🔓 <b>Permissões Liberadas</b>\n\n<b>👤 Usuário:</b> ${mentionUser(user)}\n<b>🆔 ID:</b> ${runtime.userTag(user.id)}\n<b>📅 Data:</b> ${formatDateTime(new Date())}\n`
     + `<b>🎯 Método:</b> ${method}\n\n<b>📋 Grupos:</b>\n${[...groups.map((name) => `✅ ${esc(name)}`), ...blocked.map((name) => `🚫 ${esc(name)}`)].join('\n')}`);
 }
 

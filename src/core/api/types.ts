@@ -82,6 +82,8 @@ export interface ModerationConfig {
   rulesCheck: { status: boolean; action: 'mute' | 'none' };
   gifs: { status: boolean; count: number; time: number };
   autoDetection: Record<DetectionScript, { status: boolean }> & { globalAction: 'ban' | 'mute' | 'delete' };
+  /** Falta nos grupos guardados antes desta versão. */
+  profileCheck?: { status: boolean; firstName: boolean; lastName: boolean; bio: boolean; words: string[]; action: 'ban' | 'mute' | 'notify' };
   permissions: Record<PermissionScope, PermissionSet>;
   punishments: {
     warnLimit: number; banType: 'permanente' | 'temporario'; banTimeHours: number;
@@ -99,7 +101,7 @@ export interface ModerationConfig {
 export interface CommunityState { closed?: boolean | null; nightActive?: boolean | null; closeMessageId?: number | null; welcomeMessageId?: number | null }
 
 export interface Community {
-  id: string; chatId: number; name: string; type: string; isForum: boolean; isVip: boolean; isEnabled: boolean;
+  id: string; chatId: number; name: string; type: string; /** Modo de jogo cadastrado no painel. Falta nos grupos guardados antes desta versão. */ mode?: string | null; isForum: boolean; isVip: boolean; isEnabled: boolean;
   config: ModerationConfig; state: CommunityState;
 }
 

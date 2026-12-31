@@ -1,7 +1,7 @@
 import { Context } from 'telegraf';
 import { BotRuntime } from '../../core/api/runtime';
 import { Community } from '../../core/api/types';
-import { esc, mentionUser } from '../../core/telegram/html';
+import { esc, staffName } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { groupIdOf, replyHtml, toUser } from '../../core/telegram/message';
 
@@ -21,7 +21,7 @@ export const groupList = (groups: Community[]): string => groups.map((group) => 
 /** Alterações de configuração feitas pelo Telegram ficam registradas no tópico de configuração. */
 export function logConfig(ctx: Context, runtime: BotRuntime, group: string, action: string): Promise<unknown> {
   return sendLog(ctx.telegram, runtime, 'configuracao',
-    `#CONFIG 🔧\n<b>• Adm:</b> ${mentionUser(toUser(ctx.from!))}\n<b>• Grupo:</b> ${esc(group)}\n<b>• Ação:</b> ${action}`,
+    `#CONFIG 🔧\n<b>• Adm:</b> ${staffName(toUser(ctx.from!))}\n<b>• Grupo:</b> ${esc(group)}\n<b>• Ação:</b> ${action}`,
     undefined, { outcome: 'applied', chatId: groupIdOf(ctx), actorId: ctx.from!.id });
 }
 

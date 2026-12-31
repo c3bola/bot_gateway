@@ -65,7 +65,7 @@ async function submitReceipt(ctx: Context, runtime: BotRuntime, receipt: Incomin
     return;
   }
   await sendLog(ctx.telegram, runtime, 'subscription',
-    `🧾 <b>Comprovante para liberar</b>\n\n<b>👤 Pessoa:</b> ${mentionUser(user)}${user.username ? ` (@${esc(user.username)})` : ''}\n<b>🆔 ID:</b> <code>${user.id}</code>\n`
+    `🧾 <b>Comprovante para liberar</b>\n\n<b>👤 Pessoa:</b> ${mentionUser(user)}${user.username ? ` (@${esc(user.username)})` : ''}\n<b>🆔 ID:</b> ${runtime.userTag(user.id)}\n`
     + `<b>🤖 Conta já reconhecida:</b> ${isLinked ? 'sim (o PIX pode ter vindo de outra)' : 'não'}\n\n`
     + 'Para liberar: encaminhe o comprovante acima para mim no privado e responda a ele com <code>/sub</code> ou <code>/sub meses#valor</code>.',
     undefined, { actorId: user.id, summary: `Comprovante enviado por ${user.firstName}` });

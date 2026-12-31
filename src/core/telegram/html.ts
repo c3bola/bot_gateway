@@ -8,6 +8,19 @@ export const mention = (id: number, name: string): string => `<a href="tg://user
 export const mentionUser = (user: TelegramUser): string => mention(user.id, fullName(user));
 export const mentionPerson = (person: Pick<Person, 'telegramId' | 'name'>): string => person.telegramId ? mention(person.telegramId, person.name) : esc(person.name);
 
+/** Quem é da equipe aparece nos logs só pelo nome, sem link nem notificação. Um `@` no próprio nome também não chama ninguém. */
+export const plainName = (name: string): string => esc(name).replace(/@/g, '@\u200b');
+export const staffName = (user: TelegramUser): string => plainName(fullName(user));
+
+/**
+ * ID da pessoa como hashtag, `#BR123`: tocar nele pesquisa os logs dela, enquanto um número sozinho abre o discador do celular.
+ * As letras dizem o modo de jogo do grupo. Fica fora de `<code>`, onde o Telegram não reconhece hashtags.
+ */
+export function userTag(id: number | string | null | undefined, mode?: string | null): string {
+  const prefix = /salve o mundo/i.test(mode ?? '') ? 'STW' : /lego/i.test(mode ?? '') ? 'LEGO' : 'BR';
+  return id ? `#${prefix}${id}` : 'desconhecido';
+}
+
 /** Link para mensagem de supergrupo privado. Grupos comuns não têm endereço. */
 export const messageLink = (chatId: number, messageId: number): string => `https://t.me/c/${String(chatId).replace(/^-100/, '')}/${messageId}`;
 

@@ -3,7 +3,7 @@ import { BotRuntime } from '../../core/api/runtime';
 import { ActionType, Community, TelegramUser } from '../../core/api/types';
 import { CommandCall, CommandHandler, registerAction } from '../../core/telegram/commands';
 import { commonValues, sendResponse } from '../../core/telegram/customCommands';
-import { esc, formatDateTime, fullName, mention, mentionUser } from '../../core/telegram/html';
+import { esc, formatDateTime, fullName, mention, mentionUser, staffName } from '../../core/telegram/html';
 import { sendLog } from '../../core/telegram/logs';
 import { announceHtml, button, deleteQuietly, editHtml, keyboard, repliedMessage, replyHtml, sendExtra, threadOf, toUser } from '../../core/telegram/message';
 import { requireGroup } from './groups';
@@ -20,11 +20,11 @@ export function parseDuration(args: string): { hours?: number; reason: string } 
   return { hours: Math.min(8784, Math.max(1, Math.ceil(Number(match[1]) * UNITS[match[2].toLowerCase()]))), reason: args.slice(match[0].length) };
 }
 
-/** Pessoa respondida ou informada pelo ID no primeiro argumento. Responder às boas-vindas do bot aponta para quem entrou. */
+/** Pessoa respondida ou informada pelo ID no primeiro argumento, também como aparece nos logs (`#BR123`). Responder às boas-vindas do bot aponta para quem entrou. */
 async function targetOf(ctx: Context, group: Community, { message, args }: CommandCall): Promise<{ user: TelegramUser; rest: string } | null> {
   const replied = repliedMessage(message);
   if (replied?.from) return { user: (await suspectOf(ctx, group, replied))?.user ?? toUser(replied.from), rest: args };
-  const match = /^(\d{5,15})\b\s*/.exec(args);
+  const match = /^(?:#[a-z]{2,5})?(\d{5,15})\b\s*/i.exec(args);
   return match ? { user: { id: Number(match[1]) }, rest: args.slice(match[0].length) } : null;
 }
 
@@ -46,7 +46,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     const { hours, reason } = type === 'warn' ? { hours: undefined, reason: target.rest } : parseDuration(target.rest);
     const original = repliedMessage(call.message);
     const details: LogDetails = {
-      userId: user.id, name: fullName(user), username: user.username, by: ctx.from!.username ? `@${ctx.from!.username}` : fullName(toUser(ctx.from!)),
+      userId: user.id, name: fullName(user), username: user.username, by: fullName(toUser(ctx.from!)),
       originalText: original?.text ?? original?.caption };
     const result = await punish(ctx.telegram, runtime, {
       type, user, chatId: group.chatId, moderatorId: ctx.from!.id, source: 'manual', reason: (reason || DEFAULT_REASON).slice(0, 500), durationHours: hours }, details);
@@ -76,7 +76,7 @@ export function moderationCommands(runtime: BotRuntime): Record<string, CommandH
     if (!released) return replyHtml(ctx, '❌ O Telegram recusou a operação, então a punição continua. Verifique se tenho permissões adequadas.');
     const name = mention(target.user.id, fullName(target.user));
     await sendLog(ctx.telegram, runtime, 'liberacao',
-      `${type === 'ban' ? '#UNBAN' : '#UNMUTE'} 🔓\n\n<b>👤 Usuário:</b> ${name}\n<b>🆔 ID:</b> <code>${target.user.id}</code>\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>👮 Por:</b> ${mentionUser(toUser(ctx.from!))}`,
+      `${type === 'ban' ? '#UNBAN' : '#UNMUTE'} 🔓\n\n<b>👤 Usuário:</b> ${name}\n<b>🆔 ID:</b> ${runtime.userTag(target.user.id, group.chatId)}\n<b>📋 Grupo:</b> ${esc(group.name)}\n<b>👮 Por:</b> ${staffName(toUser(ctx.from!))}`,
       undefined, { outcome: 'reverted', chatId: group.chatId, actorId: ctx.from!.id, targetId: target.user.id });
     // Quem volta a falar está no grupo e precisa saber; quem foi desbanido, não.
     await (type === 'mute' ? announceHtml : replyHtml)(ctx, `✅ <b>${done}</b>\n\n👤 <b>Usuário:</b> ${name}\n📋 <b>Grupo:</b> ${esc(group.name)}\n👮 <b>Por:</b> ${mentionUser(toUser(ctx.from!))}`
@@ -102,7 +102,7 @@ export function registerModerationButtons(bot: Telegraf, runtime: BotRuntime): v
     }
     const message = ctx.callbackQuery?.message;
     const original = message && 'text' in message ? message.text : '';
-    await editHtml(ctx, `${esc(original)}\n\n✅ <b>DESBANIDO</b> por ${mentionUser(toUser(ctx.from!))} em ${formatDateTime(new Date())}`, keyboard([[button('✅ Desbanido', 'already_unbanned')]]));
+    await editHtml(ctx, `${esc(original)}\n\n✅ <b>DESBANIDO</b> por ${staffName(toUser(ctx.from!))} em ${formatDateTime(new Date())}`, keyboard([[button('✅ Desbanido', 'already_unbanned')]]));
     await ctx.answerCbQuery('✅ Usuário desbanido com sucesso!');
   });
   bot.action('already_unbanned', (ctx) => ctx.answerCbQuery('ℹ️ Este usuário já foi desbanido.'));
