@@ -9,24 +9,28 @@ const TAGS: Partial<Record<MessageEntity['type'], string>> = {
   bold: 'b', italic: 'i', underline: 'u', strikethrough: 's', spoiler: 'tg-spoiler', code: 'code', pre: 'pre', blockquote: 'blockquote',
 };
 
+/** Emoji premium no HTML dos bots. Onde ele não puder aparecer, o Telegram mostra o comum que vai dentro. */
+export const customEmoji = (id: string, emoji: string): string => `<tg-emoji emoji-id="${esc(id)}">${esc(emoji)}</tg-emoji>`;
+
 /** Converte a formatação do Telegram em HTML, para o texto poder ser guardado e editado no painel. */
 export function toHtml(message: IncomingMessage): string {
   const text = message.text ?? message.caption ?? '';
   const entities = message.entities ?? message.caption_entities ?? [];
   // Quem digita as tags à mão espera que elas funcionem.
-  if (!entities.some((entity) => TAGS[entity.type] || entity.type === 'text_link' || entity.type === 'text_mention')) return /<\/?[a-z]/i.test(text) ? text : esc(text);
+  const isTyped = /<\/?[a-z]/i.test(text) && !entities.some((entity) => TAGS[entity.type] || entity.type === 'text_link' || entity.type === 'text_mention');
   const opens = new Map<number, string>();
   const closes = new Map<number, string>();
   for (const entity of entities) {
     const tag = TAGS[entity.type];
     const href = entity.type === 'text_link' ? entity.url : entity.type === 'text_mention' ? `tg://user?id=${entity.user.id}` : null;
-    if (!tag && !href) continue;
+    const emojiId = entity.type === 'custom_emoji' ? entity.custom_emoji_id : null;
+    if (!tag && !href && !emojiId) continue;
     const end = entity.offset + entity.length;
-    opens.set(entity.offset, (opens.get(entity.offset) ?? '') + (href ? `<a href="${esc(href)}">` : `<${tag}>`));
-    closes.set(end, (href ? '</a>' : `</${tag}>`) + (closes.get(end) ?? ''));
+    opens.set(entity.offset, (opens.get(entity.offset) ?? '') + (href ? `<a href="${esc(href)}">` : emojiId ? `<tg-emoji emoji-id="${esc(emojiId)}">` : `<${tag}>`));
+    closes.set(end, (href ? '</a>' : emojiId ? '</tg-emoji>' : `</${tag}>`) + (closes.get(end) ?? ''));
   }
   let html = '';
-  for (let index = 0; index <= text.length; index++) html += (closes.get(index) ?? '') + (opens.get(index) ?? '') + esc(text[index] ?? '');
+  for (let index = 0; index <= text.length; index++) html += (closes.get(index) ?? '') + (opens.get(index) ?? '') + (isTyped ? text[index] ?? '' : esc(text[index] ?? ''));
   return html;
 }
 

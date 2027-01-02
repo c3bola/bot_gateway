@@ -248,3 +248,10 @@ export interface MercadoPagoUnmatchedPayload {
   payerName: string | null; payerCpf: string | null; payerEmail: string | null; payerBank?: string | null; endToEndId?: string | null;
 }
 export interface CashConfig { baseValue: number; rafflePercent: number; communityPercent: number; pixKey: string | null; pixHolder: string | null }
+
+/** Pacote de emojis premium do Telegram. Sem `setName`, emojis que não dizem de qual pacote são. */
+export interface CustomEmojiPack {
+  setName: string | null;
+  setTitle: string | null;
+  items: { id: string; emoji: string; title?: string; format: 'static' | 'animated' | 'video' }[];
+}

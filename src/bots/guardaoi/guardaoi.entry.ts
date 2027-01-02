@@ -11,6 +11,7 @@ import { sendLog } from '../../core/telegram/logs';
 import { deleteQuietly, groupIdOf, IncomingMessage, messageOf, replyHtml, toUser } from '../../core/telegram/message';
 import { adminCallCommands, registerAdminCallButtons } from './admin-call';
 import { registerBanVoteButtons, requestBanVote } from './ban-votes';
+import { emojiCommands } from './emojis';
 import { answerExtra, extraCommands } from './extras';
 import { filterMessage, scheduleMediaRemoval } from './filters';
 import { groupCommands, registerCommandMenu } from './groups.commands';
@@ -30,7 +31,7 @@ const TELEGRAM_SERVICE_ID = 777000;
 export function setupGuardaoi(bot: Telegraf, runtime: BotRuntime): Schedule[] {
   registerCommands(bot, runtime, {
     ...moderationCommands(runtime), ...nightModeCommands(runtime), ...supportCommands(runtime), ...promotionCommands(runtime),
-    ...extraCommands(runtime), ...rulesCommands(runtime), ...groupCommands(runtime), ...adminCallCommands(runtime),
+    ...extraCommands(runtime), ...rulesCommands(runtime), ...groupCommands(runtime), ...adminCallCommands(runtime), ...emojiCommands(runtime),
   }, {
     // O grupo de atendimento não precisa estar entre os moderados.
     allowedWhileDisabled: ['myid', 'link', 'fecharticket'],

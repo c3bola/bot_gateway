@@ -210,9 +210,21 @@ describe('mensagens', () => {
     assert.equal(harness.takeCalls().length, 3);
   });
 
+  it('lê os emojis premium e o nome de /registraemoji', () => {
+    const { emojiIds, emojiName } = require('../dist/bots/guardaoi/emojis.js');
+    const message = { text: '/registraemoji@TesteBot 🔥 fogo  azul', entities: [{ type: 'bot_command', offset: 0, length: 23 }, { type: 'custom_emoji', offset: 24, length: 2, custom_emoji_id: '77' }] };
+    assert.deepEqual(emojiIds(message), ['77']);
+    assert.equal(emojiName(message), 'fogo azul');
+    assert.deepEqual(emojiIds({ text: '/registraemoji 🔥' }), []);
+  });
+
   it('converte a formatação do Telegram em HTML e botões de modelo', () => {
     const { toHtml, renderTemplate } = require('../dist/core/telegram/templates.js');
     assert.equal(toHtml({ text: 'a <b> c', entities: [{ type: 'bold', offset: 2, length: 3 }] }), 'a <b>&lt;b&gt;</b> c');
+    assert.equal(toHtml({ text: 'a < c' }), 'a &lt; c');
+    const premium = (offset) => ({ type: 'custom_emoji', offset, length: 2, custom_emoji_id: '77' });
+    assert.equal(toHtml({ text: 'Oi 🔥', entities: [premium(3)] }), 'Oi <tg-emoji emoji-id="77">🔥</tg-emoji>');
+    assert.equal(toHtml({ text: '<b>Oi</b> 🔥', entities: [premium(10)] }), '<b>Oi</b> <tg-emoji emoji-id="77">🔥</tg-emoji>', 'tags digitadas à mão continuam valendo');
     const { html, buttons } = renderTemplate('Oi {{user}}{{button:Regras|https://t.me/x}}', { user: 'Ana' });
     assert.equal(html, 'Oi Ana');
     assert.deepEqual(buttons, [[{ text: 'Regras', url: 'https://t.me/x' }]]);

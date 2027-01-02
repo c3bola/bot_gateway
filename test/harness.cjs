@@ -30,6 +30,8 @@ function answer(method, payload) {
   if (method === 'createChatInviteLink') return { invite_link: telegram.inviteLink ?? 'https://t.me/+teste' };
   if (method === 'createForumTopic') return { message_thread_id: ++telegram.lastMessageId, name: payload.name };
   if (/^getChatMembers?Count$/.test(method)) return 10;
+  if (method === 'getCustomEmojiStickers') return telegram.stickers.custom;
+  if (method === 'getStickerSet') return telegram.stickers.set;
   if (method === 'getFile') return { file_id: payload.file_id, file_path: 'photos/arte.png' };
   if (method === 'getChat') return telegram.chats.get(Number(payload.chat_id)) ?? chat;
   return true;

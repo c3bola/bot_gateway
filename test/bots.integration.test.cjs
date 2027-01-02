@@ -436,6 +436,30 @@ describe('bots com a API', { skip }, () => {
       assert.equal((await say(bot(), group, ana, `#dica${run}`)).length, 0);
     });
 
+    it('registra o pacote de um emoji premium, com nome, imagens e sem repetir', async () => {
+      const id = (number) => `${run}${number}`;
+      const sticker = (number, fields) => ({ file_id: `e${number}`, type: 'custom_emoji', emoji: '🔥', custom_emoji_id: id(number), set_name: `pacote_${run}`, is_animated: false, is_video: false, ...fields });
+      const stickers = [sticker(1), sticker(2, { is_animated: true, thumbnail: { file_id: 'mini' } }), sticker(3, { is_video: true })];
+      harness.telegram.stickers = { custom: stickers.slice(0, 1), set: { name: `pacote_${run}`, title: 'Pacote & teste', stickers } };
+      const entities = [{ type: 'custom_emoji', offset: 15, length: 2, custom_emoji_id: id(1) }];
+      assert.match(texts(await say(bot(), group, ana, '/registraemoji 🔥', { entities })), /ACESSO NEGADO/);
+      assert.match(texts(await say(bot(), group, owner, '/registraemoji 🔥')), /Como registrar/);
+      const first = texts(await say(bot(), group, owner, '/registraemoji 🔥 fogo', { entities }));
+      assert.match(first, /Pacote &amp; teste<\/b>: 3 emojis, 3 novos/);
+      assert.ok(first.includes(`<tg-emoji emoji-id="${id(1)}">🔥</tg-emoji>`));
+      const saved = () => pool.query('SELECT id_emoji AS id, title, format, image_url AS image FROM bot_engine.tb_custom_emoji WHERE set_name = $1 ORDER BY position', [`pacote_${run}`]).then((result) => result.rows);
+      for (let attempt = 0; attempt < 50 && (await saved()).filter((row) => row.image).length < 2; attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.deepEqual(await saved(), [
+        { id: id(1), title: 'fogo', format: 'static', image: `/uploads/emojis/${id(1)}.png` }, { id: id(2), title: null, format: 'animated', image: `/uploads/emojis/${id(2)}.png` },
+        { id: id(3), title: null, format: 'video', image: null }]);
+      // Pelo apelido, respondendo a quem mandou o emoji: nada é novo e o nome fica.
+      assert.match(texts(await say(bot(), group, owner, '/registroemoji', reply(ana, { text: '🔥', entities: [{ ...entities[0], offset: 0 }] }))), /3 emojis, 0 novos/);
+      assert.equal((await saved())[0].title, 'fogo');
+      // Sem acesso ao pacote, registra só o que foi enviado.
+      harness.telegram.failures.push({ method: 'getStickerSet', code: 400, description: 'Bad Request: STICKERSET_INVALID' });
+      assert.match(texts(await say(bot(), group, owner, '/registraemoji 🔥', { entities })), /só o que você enviou/);
+    });
+
     it('só o Super Admin bane direto; a equipe do bot não', async () => {
       const helper = person(41, 'Ajudante');
       const { userId } = await bot().runtime.context({ id: helper.id, firstName: 'Ajudante' });

@@ -1,0 +1,19 @@
+{
+  "date": "2027-01-01",
+  "title": "Emojis premium nos textos dos bots",
+  "summary": "O GuardaOi registra pacotes de emojis premium pelo Telegram. Os códigos ficam no painel, e o editor de mensagens insere o emoji com um clique.",
+  "version": "1.18.0",
+  "news": [
+    {
+      "title": "/registraemoji no GuardaOi",
+      "now": "Envie /registraemoji e um emoji premium: o pacote inteiro dele é registrado e o bot responde com o código. Com um nome depois do emoji, ele já fica com esse nome. Também vale responder a uma mensagem que tenha o emoji. Só a equipe usa."
+    }
+  ],
+  "rules": [
+    {
+      "title": "Emoji premium em respostas rápidas e nas mensagens do grupo",
+      "before": "Ao salvar um texto pelo Telegram, com /extra ou nas configurações do grupo, o emoji premium virava o emoji comum.",
+      "now": "O emoji premium é guardado e sai igual na resposta do bot."
+    }
+  ]
+}

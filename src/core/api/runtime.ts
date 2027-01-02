@@ -3,7 +3,7 @@ import { userTag } from '../telegram/html';
 import { cached, forget } from '../cache';
 import { ApiError, apiRequest } from './client';
 import {
-  ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CommandResponse, Channel, ClubPlan, ClubUpgrade, UpgradeOrder, ClubRights, Community, CommunityPatch,
+  CustomEmojiPack, ActionOutcome, ActionRecord, ActionType, BanVote, BlacklistEntry, BotAdmin, BotCommand, BotContext, BotRole, BotEvent, CashConfig, CommandResponse, Channel, ClubPlan, ClubUpgrade, UpgradeOrder, ClubRights, Community, CommunityPatch,
   Extra, Giveaway, OpenGiveaway, MembershipReport, MemberState, MetricsBatch, MercadoPagoChooseResult, MercadoPagoProfile, MercadoPagoSupportResult, NewAction, Person, Payment, PresenceReport, Promotion, ReserveResult, Subscriber, TitleHolder, TelegramChat, TelegramUser, Ticket,
 } from './types';
 
@@ -466,6 +466,17 @@ export class BotRuntime {
 
   requestMercadoPagoSupport(paymentId: string, telegramUserId: number): Promise<MercadoPagoSupportResult> {
     return this.call('POST', `/mercado-pago/payments/${encodeURIComponent(paymentId)}/support`, { telegramUserId });
+  }
+
+  // ---- Emojis premium ----
+  saveEmojis(pack: CustomEmojiPack): Promise<{ created: number; total: number; withoutImage: string[] }> {
+    return this.call('POST', '/custom-emojis', pack);
+  }
+
+  saveEmojiImage(id: string, content: Buffer): Promise<void> {
+    const form = new FormData();
+    form.set('file', new Blob([new Uint8Array(content)]), 'emoji');
+    return this.call('PUT', `/custom-emojis/${id}/image`, form);
   }
 
   // ---- Arquivos ----
